@@ -641,3 +641,34 @@ label.btn { cursor: pointer; }
 .macrobar i { display: block; height: 100%; }
 .mp { background: var(--accent); } .mc { background: var(--heat3); } .mf { background: var(--warn); }
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+
+/* ---------- Fridge map (PC only) ---------- */
+.fmap-panel { display: none; margin-top: 14px; }
+@media (min-width: 980px) { .fmap-panel { display: block; } }
+.fmap-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 18px; align-items: start; }
+.fmap { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); gap: 10px; }
+.fbody { border: 3px solid var(--line-2); border-radius: 18px; background: var(--surface-2); padding: 8px; display: grid; grid-template-rows: auto 1fr; gap: 8px; }
+.fsec { border-radius: 10px; background: var(--surface); padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 6px; box-shadow: inset 0 0 0 1px var(--line); }
+.fsec.freezer { background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); }
+.fcap { font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.fdoors { display: grid; grid-template-rows: auto 1fr; gap: 8px; padding: 8px; border: 3px solid var(--line-2); border-radius: 18px 18px 18px 18px; background: var(--surface-2); transform: perspective(900px) rotateY(-9deg); transform-origin: left center; }
+.fdoor { border-radius: 10px; padding: 6px; display: flex; flex-direction: column; gap: 6px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.fdoor.freezer { background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); }
+.fzone { min-height: 62px; border-radius: 8px; border: 1.5px dashed transparent; padding: 4px 6px 6px; border-bottom: 3px solid var(--line-2); transition: background var(--t-fast), border-color var(--t-fast); }
+.fzone.tall { min-height: 96px; }
+.fzone.drawer { border: 2px solid var(--line-2); border-radius: 10px 10px 14px 14px; background: color-mix(in srgb, var(--good-soft) 50%, transparent); min-height: 70px; }
+.fzone.bin { border: 2px solid var(--line-2); border-top: 0; border-radius: 0 0 10px 10px; min-height: 58px; }
+.fzone.over { background: var(--accent-soft); border-color: var(--accent); border-style: dashed; }
+.crisp { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
+.zl { display: block; font-size: 11px; font-weight: 650; color: var(--muted); margin-bottom: 4px; }
+.zl i { font-style: normal; font-family: var(--mono); opacity: .75; }
+.zc { display: flex; flex-wrap: wrap; gap: 4px; }
+.fchip { display: inline-flex; flex-direction: column; align-items: flex-start; max-width: 100%; padding: 3px 8px 4px; border-radius: 7px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--good); text-align: left; cursor: grab; line-height: 1.15; }
+.fchip b { font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+.fchip small { font-family: var(--mono); font-size: 9.5px; color: var(--muted); }
+.fchip.bad { border-left-color: var(--bad); background: var(--bad-soft); } .fchip.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.fchip.soon { border-left-color: var(--accent); } .fchip:not(.bad):not(.warn):not(.soon):not(.good) { border-left-color: var(--line-2); }
+.fchip:hover { box-shadow: 0 2px 6px rgba(15, 23, 42, .12); }
+.fchip.dragging { opacity: .4; }
+.floose { border: 1.5px dashed var(--line-2); border-bottom: 1.5px dashed var(--line-2); border-radius: 12px; padding: 12px; }
+.floose.over { border-color: var(--accent); }

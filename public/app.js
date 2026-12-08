@@ -1056,6 +1056,7 @@
         <div class="kpi"><span class="k">${ic('x', 'warn')}Wasted</span><span class="v num ${w.wasted ? 'warn' : ''}">${w.wasted}</span><span class="d">${w.used + w.wasted ? `${100 - w.rate}% eaten, not wasted` : 'this month'}</span><span class="meter ${w.rate > 20 ? 'warn' : 'good'}"><i style="width:${100 - w.rate}%"></i></span></div>
         <div class="kpi"><span class="k">${ic('book', 'accent')}Can cook</span><span class="v num">${canMake}</span><span class="d">recipes right now</span></div>
       </section>
+      ${fridgeMap(items)}
       <div class="cols" style="margin-top:14px">
         <section class="panel">${panelHead('fridge', 'Your food', `<span class="count">${shown.length}</span>`, 'accent')}
           <form class="quick" data-form="quick-food"><label class="sr" for="qfood">Add food</label><input id="qfood" name="q" placeholder="Add food, e.g. “milk 2L” or “chicken fri”" autocomplete="off" enterkeyhint="done"><button type="button" class="qscan" data-act="scan" data-id="kitchen" aria-label="Scan a barcode" title="Scan a barcode">${ic('scan')}</button><button>Add</button></form>
@@ -1433,6 +1434,67 @@
   }
 
 
+  // ---------- Fridge map (PC): a top-freezer fridge with its doors swung open ----------
+  // zone id, label (saved as the item's spot), place
+  const ZONES = [
+    ['fz-shelf', 'Freezer shelf', 'freezer'], ['fz-door', 'Freezer door', 'freezer'],
+    ['top', 'Top shelf', 'fridge'], ['mid', 'Middle shelf', 'fridge'], ['bot', 'Bottom shelf', 'fridge'],
+    ['crisp-l', 'Crisper left', 'fridge'], ['crisp-r', 'Crisper right', 'fridge'],
+    ['door-top', 'Door top', 'fridge'], ['door-mid', 'Door middle', 'fridge'], ['door-bot', 'Door bottom', 'fridge'],
+  ];
+  // which zone an item sits in (older spots like "Door" or "Crisper drawer" still land somewhere sensible)
+  function zoneOf(f) {
+    if (f.place === 'pantry') return null;
+    const sp = String(f.spot || '').toLowerCase().trim();
+    const exact = ZONES.find(z => z[1].toLowerCase() === sp && z[2] === f.place); if (exact) return exact[0];
+    if (!sp) return null;
+    if (f.place === 'freezer') return /door/.test(sp) ? 'fz-door' : 'fz-shelf';
+    if (/door/.test(sp)) return /top|upper|high/.test(sp) ? 'door-top' : /bot|low/.test(sp) ? 'door-bot' : 'door-mid';
+    if (/crisp|drawer|veg/.test(sp)) return /right/.test(sp) ? 'crisp-r' : 'crisp-l';
+    if (/top|upper/.test(sp)) return 'top';
+    if (/bot|low/.test(sp)) return 'bot';
+    if (/mid/.test(sp)) return 'mid';
+    return null;
+  }
+  function fridgeMap(items) {
+    const cold = items.filter(f => f.place !== 'pantry'), by = {}, loose = [];
+    for (const f of cold) { const z = zoneOf(f); if (z) (by[z] = by[z] || []).push(f); else loose.push(f); }
+    const chip = f => { const st = freshState(f); return `<button class="fchip ${st.cls}" draggable="true" data-food="${f.id}" data-act="edit-food" data-id="${f.id}" title="${esc(f.name)} · ${esc(st.label)}${fmtQty(f) ? ' · ' + esc(fmtQty(f)) + ' left' : ''}"><b>${esc(f.name)}</b><small>${esc(st.label)}</small></button>`; };
+    const zone = (id, cls = '') => { const z = ZONES.find(x => x[0] === id), xs = (by[id] || []).sort(sortFood); return `<div class="fzone ${cls}" data-zone="${id}"><span class="zl">${esc(z[1])}${xs.length ? ` <i>${xs.length}</i>` : ''}</span><div class="zc">${xs.map(chip).join('')}</div></div>`; };
+    const urgent = cold.filter(f => { const n = daysLeft(f); return n != null && n <= 3; }).length;
+    return `<section class="panel fmap-panel">${panelHead('fridge', 'Fridge map', `<span class="count">${cold.length - loose.length} placed${urgent ? ` · ${urgent} to use soon` : ''}</span>`, 'accent')}
+      <div class="fmap-wrap">
+        <div class="fmap" aria-label="Your fridge. Drag food onto a shelf to move it.">
+          <div class="fbody">
+            <div class="fsec freezer"><div class="fcap">Freezer</div>${zone('fz-shelf', 'tall')}</div>
+            <div class="fsec fridge"><div class="fcap">Fridge</div>${zone('top')}${zone('mid')}${zone('bot')}<div class="crisp">${zone('crisp-l', 'drawer')}${zone('crisp-r', 'drawer')}</div></div>
+          </div>
+          <div class="fdoors">
+            <div class="fdoor freezer">${zone('fz-door', 'bin')}</div>
+            <div class="fdoor fridge">${zone('door-top', 'bin')}${zone('door-mid', 'bin')}${zone('door-bot', 'bin')}</div>
+          </div>
+        </div>
+        <div class="floose fzone" data-zone="">
+          <div class="kicker">Not placed yet</div>
+          <div class="zc">${loose.sort(sortFood).map(chip).join('') || '<span class="muted" style="font-size:13px">Everything has a spot.</span>'}</div>
+          <div class="legend" style="margin-top:14px"><span><i class="dotc" style="background:var(--bad)"></i>Use now</span><span><i class="dotc" style="background:var(--warn)"></i>1 to 3 days</span><span><i class="dotc" style="background:var(--accent)"></i>This week</span><span><i class="dotc" style="background:var(--good)"></i>Fine</span></div>
+          <div class="note">Drag food onto a shelf, drawer or door bin to say where it is. Tap it to edit.</div>
+        </div>
+      </div>
+    </section>`;
+  }
+  function moveToZone(id, zid) {
+    const f = get('food', id); if (!f) return;
+    if (!zid) { if (!f.spot) return; put('food', { ...f, spot: '' }); return toast(`${f.name}: no spot`, () => put('food', f)); }
+    const z = ZONES.find(x => x[0] === zid); if (!z || (f.spot === z[1] && f.place === z[2])) return;
+    put('food', { ...f, spot: z[1], place: z[2] });
+    toast(`Moved ${f.name} to ${z[1].toLowerCase()}`, () => put('food', f));
+  }
+  document.addEventListener('dragstart', ev => { const c = ev.target.closest && ev.target.closest('.fchip'); if (!c) return; ev.dataTransfer.setData('text/meadow-food', c.dataset.food); ev.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging'); });
+  document.addEventListener('dragend', ev => { document.querySelectorAll('.fchip.dragging, .fzone.over').forEach(e => e.classList.remove('dragging', 'over')); });
+  document.addEventListener('dragover', ev => { const z = ev.target.closest && ev.target.closest('.fzone'); if (!z || !ev.dataTransfer.types.includes('text/meadow-food')) return; ev.preventDefault(); document.querySelectorAll('.fzone.over').forEach(e => e !== z && e.classList.remove('over')); z.classList.add('over'); });
+  document.addEventListener('drop', ev => { const z = ev.target.closest && ev.target.closest('.fzone'); if (!z) return; const id = ev.dataTransfer.getData('text/meadow-food'); if (!id) return; ev.preventDefault(); z.classList.remove('over'); moveToZone(id, z.dataset.zone); });
+
   // ---------- Game nights ----------
   function viewGames() {
     const d = dice(), L = S.links.dice;
@@ -1727,7 +1789,7 @@
   function foodSheet(f, isNew, scan) {
     const chips = [[3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month'], [90, '3 months']];
     const twins = f.barcode ? sameCode(f.barcode).filter(x => x.id !== f.id).sort(sortFood) : [];
-    const spots = [...new Set(['Top shelf', 'Middle shelf', 'Bottom shelf', 'Door', 'Crisper drawer', ...food().map(x => x.spot).filter(Boolean)])].slice(0, 12);
+    const spots = [...new Set([...ZONES.map(z => z[1]), 'Pantry shelf', ...food().map(x => x.spot).filter(Boolean)])].slice(0, 16);
     openSheet(`
       <h3>${isNew ? (scan ? 'Scanned in' : 'Add food') : 'Edit food'}</h3>
       ${scan ? productNote(scan) : ''}
