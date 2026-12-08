@@ -952,11 +952,11 @@
 
   // ---------- Kitchen: what's in the fridge, what to use first, what to cook ----------
   const PLACES = [['fridge', 'Fridge'], ['freezer', 'Freezer'], ['pantry', 'Pantry']];
-  const UNITS = ['pcs', 'g', 'kg', 'ml', 'L', 'pack', 'slices', 'cups', 'cans', 'bottles'];
+  const UNITS = ['pcs', 'g', 'kg', 'ml', 'L', 'pack', 'slices', 'cups', 'cans', 'bottles', 'portions', 'containers'];
   // rough "best before" guesses in days, used when you don't enter an expiry date
   const SHELF = [
     [['chicken', 'turkey', 'ground', 'mince', 'fish', 'salmon', 'shrimp', 'tuna steak'], 2], [['beef', 'pork', 'steak', 'sausage'], 3],
-    [['leftover', 'cooked rice', 'soup', 'stew'], 4], [['berries', 'berry', 'strawberr', 'raspberr', 'blueberr', 'avocado'], 4],
+    [['soup'], 2], [['leftover', 'cooked', 'cooked rice', 'stew', 'chili', 'casserole', 'curry', 'lasagna', 'pizza'], 3], [['berries', 'berry', 'strawberr', 'raspberr', 'blueberr', 'avocado'], 4],
     [['lettuce', 'spinach', 'salad', 'herbs', 'cilantro', 'parsley', 'basil', 'mushroom', 'broccoli', 'banana', 'tofu'], 5],
     [['bread', 'bun', 'bagel', 'ham', 'deli', 'cream'], 6], [['milk', 'juice', 'tomato', 'cucumber', 'zucchini', 'pepper', 'grape', 'bacon'], 7],
     [['yogurt', 'yoghurt', 'hummus', 'sour cream', 'cottage'], 10], [['tortilla', 'wrap'], 14],
@@ -1029,7 +1029,7 @@
     return `<div class="food ${i ? '' : 'first'}">
       <div class="fmain" data-act="edit-food" data-id="${f.id}" role="button" tabindex="0">
         <span class="fresh ${st.cls}"><b>${esc(st.label)}</b>${f.expires && Math.abs(daysLeft(f)) > 1 ? `<small>${shortDay(f.expires)}</small>` : ''}</span>
-        <span class="lt"><b>${esc(f.name)}</b><span>${esc((PLACES.find(p => p[0] === f.place) || PLACES[0])[1])}${f.spot ? ` · ${esc(f.spot)}` : ''}${fmtQty(f) ? ` · <span class="num">${esc(fmtQty(f))}</span> left` : ''}${f.opened ? ' · opened' : ''}${f.restock ? ' · <span class="restock">restock</span>' : ''}</span>
+        <span class="lt"><b>${esc(f.name)}</b><span>${esc((PLACES.find(p => p[0] === f.place) || PLACES[0])[1])}${f.leftover ? ` · leftovers, made ${esc(shortDay(f.bought || today()).toLowerCase())}` : ''}${f.spot ? ` · ${esc(f.spot)}` : ''}${fmtQty(f) ? ` · <span class="num">${esc(fmtQty(f))}</span> left` : ''}${f.opened ? ' · opened' : ''}${f.restock ? ' · <span class="restock">restock</span>' : ''}</span>
         ${pct != null && pct < 100 ? `<span class="bar ${pct <= 25 ? 'warn' : 'blue'}" role="img" aria-label="${pct}% left"><i style="width:${pct}%"></i></span>` : ''}</span>
       </div>
       <div class="facts"><button class="fa" data-act="use-food" data-id="${f.id}" aria-label="Used some ${esc(f.name)}">${ic('chart', 's')}<span>Use</span></button><button class="fa good" data-act="eat-food" data-id="${f.id}" aria-label="Finished ${esc(f.name)}">${ic('check', 's')}<span>Done</span></button><button class="fa bad" data-act="toss-food" data-id="${f.id}" aria-label="Threw out ${esc(f.name)}">${ic('x', 's')}<span>Toss</span></button></div>
@@ -1045,7 +1045,7 @@
   }
   function viewKitchen() {
     const items = food().sort(sortFood), soon = useSoon(), expired = items.filter(f => daysLeft(f) < 0), w = wasteStats(), matches = recipeMatches(), canMake = matches.filter(m => m.can).length;
-    const shown = foodFilter === 'soon' ? items.filter(f => daysLeft(f) != null && daysLeft(f) <= 7) : foodFilter === 'all' ? items : items.filter(f => f.place === foodFilter);
+    const shown = foodFilter === 'soon' ? items.filter(f => daysLeft(f) != null && daysLeft(f) <= 7) : foodFilter === 'left' ? items.filter(f => f.leftover) : foodFilter === 'all' ? items : items.filter(f => f.place === foodFilter);
     const count = p => items.filter(f => f.place === p).length;
     const wmax = Math.max(1, ...w.weeks.map(x => x.used + x.wasted));
     return `<section class="panel kpis span-3" aria-label="Kitchen at a glance">
@@ -1060,8 +1060,8 @@
       <div class="cols" style="margin-top:14px">
         <section class="panel">${panelHead('fridge', 'Your food', `<span class="count">${shown.length}</span>`, 'accent')}
           <form class="quick" data-form="quick-food"><label class="sr" for="qfood">Add food</label><input id="qfood" name="q" placeholder="Add food, e.g. “milk 2L” or “chicken fri”" autocomplete="off" enterkeyhint="done"><button type="button" class="qscan" data-act="scan" data-id="kitchen" aria-label="Scan a barcode" title="Scan a barcode">${ic('scan')}</button><button>Add</button></form>
-          <div class="stockbar"><button type="button" data-act="scan" data-id="kitchen">${ic('scan', 's')}Scan in</button><button type="button" data-act="stock-count" ${items.length ? '' : 'disabled'}>${ic('list', 's')}Stock check</button><span>${lastCountLabel()}</span></div>
-          <div class="chips">${[['all', 'All', items.length], ['soon', 'This week', items.filter(f => daysLeft(f) != null && daysLeft(f) <= 7).length], ...PLACES.map(([id, n]) => [id, n, count(id)])].map(([id, n, c]) => `<button class="chip ${foodFilter === id ? 'on' : ''}" data-act="food-filter" data-id="${id}" aria-pressed="${foodFilter === id}">${n} <span class="c">${c}</span></button>`).join('')}</div>
+          <div class="stockbar"><button type="button" data-act="scan" data-id="kitchen">${ic('scan', 's')}Scan in</button><button type="button" data-act="new-leftover">${ic('flame', 's')}Leftovers</button><button type="button" data-act="stock-count" ${items.length ? '' : 'disabled'}>${ic('list', 's')}Stock check</button><span>${lastCountLabel()}</span></div>
+          <div class="chips">${[['all', 'All', items.length], ['soon', 'This week', items.filter(f => daysLeft(f) != null && daysLeft(f) <= 7).length], ...(items.some(f => f.leftover) ? [['left', 'Leftovers', items.filter(f => f.leftover).length]] : []), ...PLACES.map(([id, n]) => [id, n, count(id)])].map(([id, n, c]) => `<button class="chip ${foodFilter === id ? 'on' : ''}" data-act="food-filter" data-id="${id}" aria-pressed="${foodFilter === id}">${n} <span class="c">${c}</span></button>`).join('')}</div>
           ${shown.length ? shown.map(foodRow).join('') : `<div class="empty">${items.length ? 'Nothing here.' : 'Add what\'s in your fridge, freezer and cupboards. Meadow guesses the expiry date if you leave it out, tells you what to use first, and suggests what to cook.'}</div>`}
         </section>
         <div>
@@ -1433,6 +1433,55 @@
     setTimeout(() => { const i = document.querySelector('[data-form=quick-meal] input'); if (i) i.focus(); }, 0);
   }
 
+
+  // ---------- Leftovers: cooked food, with Health Canada's safe storage times ----------
+  // https://www.canada.ca/en/health-canada/services/general-food-safety-tips/safe-food-storage.html
+  // fridge days use the low end of each range, to stay on the safe side
+  const LEFTOVER = [
+    ['meat', 'Meat, stew, eggs or veg', 3, 60, '3 to 4 days in the fridge, 2 to 3 months frozen'],
+    ['poultry', 'Chicken or fish', 3, 120, '3 to 4 days in the fridge, 4 to 6 months frozen'],
+    ['soup', 'Soup', 2, 120, '2 to 3 days in the fridge, 4 months frozen'],
+    ['other', 'Rice, pasta, anything else', 2, 60, 'leftovers: eat within 2 to 3 days, or freeze them'],
+  ];
+  const lkind = k => LEFTOVER.find(x => x[0] === k) || LEFTOVER[3];
+  function leftoverSheet(f, isNew) {
+    openSheet(`
+      <h3>${isNew ? 'Leftovers' : 'Edit leftovers'}</h3>
+      <div class="field"><label for="l-name">What is it</label><input id="l-name" class="inp big" name="name" value="${esc(f.name)}" placeholder="e.g. Chili, chicken stir-fry" autocomplete="off"></div>
+      <div class="field"><span class="lbl">What kind</span><div class="seg wrap" data-seg="lkind" role="group" aria-label="What kind">${LEFTOVER.map(([k, n]) => `<button type="button" data-v="${k}" class="${lkind(f.leftover)[0] === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+      <div class="field"><span class="lbl">Where</span><div class="seg" data-seg="place" role="group" aria-label="Where">${[['fridge', 'Fridge'], ['freezer', 'Freezer']].map(([v, n]) => `<button type="button" data-v="${v}" class="${(f.place || 'fridge') === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+      <div class="two"><div class="field"><label for="l-made">Cooked on</label><input id="l-made" class="inp" type="date" name="made" value="${esc(f.bought || today())}" max="${today()}"></div>
+      <div class="field"><label for="l-qty">Portions</label><input id="l-qty" class="inp num" name="qty" inputmode="decimal" value="${f.qty === '' || f.qty == null ? '' : +f.qty}" placeholder="e.g. 3"></div></div>
+      <div class="safe" id="l-safe"></div>
+      <div class="field"><label for="l-spot">Shelf or spot</label><input id="l-spot" class="inp" name="spot" list="lspots" value="${esc(f.spot || '')}" placeholder="e.g. Middle shelf" autocomplete="off"><datalist id="lspots">${ZONES.map(z => `<option value="${esc(z[1])}">`).join('')}</datalist></div>
+      <p class="note">Get it in the fridge once it stops steaming, in a shallow container. Reheat to 74 °C (165 °F), and soups and gravy to a rolling boil. Throw out what's left after reheating. <a href="https://www.canada.ca/en/health-canada/services/general-food-safety-tips/food-safety-tips-leftovers.html" target="_blank" rel="noopener">Health Canada</a></p>
+      <div class="btnrow">${isNew ? '' : '<button class="btn danger" data-act="delete-food">Delete</button>'}<button class="btn" data-act="close">Cancel</button><button class="btn solid" data-act="save-leftover">${isNew ? 'Add' : 'Save'}</button></div>
+    `, { kind: 'leftover', food: JSON.parse(JSON.stringify(f)), isNew });
+    leftoverDate();
+    if (isNew) setTimeout(() => $('#sheet [name=name]').focus(), 80);
+  }
+  function leftoverCalc() {
+    const p = $('#sheet .panel-s'), k = lkind(p.querySelector('[data-seg=lkind] .on')?.dataset.v), place = p.querySelector('[data-seg=place] .on')?.dataset.v || 'fridge';
+    const made = p.querySelector('[name=made]').value || today();
+    return { k, place, made, expires: addDays(made, place === 'freezer' ? k[3] : k[2]) };
+  }
+  function leftoverDate() {
+    const el = $('#l-safe'); if (!el) return;
+    const { k, place, expires } = leftoverCalc(), n = diffDays(today(), expires);
+    el.className = 'safe' + (n < 0 ? ' bad' : n <= 1 ? ' warn' : '');
+    el.innerHTML = `<b>${n < 0 ? 'Past its safe date' : `Eat by ${esc(dayLabel(expires))}`}</b><span>${esc(k[1])}: ${esc(k[4])}.${place === 'fridge' ? ' Meadow uses the shorter time.' : ' Frozen leftovers stay safe longer but lose quality.'}</span>`;
+  }
+  function saveLeftover() {
+    const p = $('#sheet .panel-s'), f = sheetState.food;
+    f.name = p.querySelector('[name=name]').value.trim(); if (!f.name) return p.querySelector('[name=name]').focus();
+    const { k, place, made, expires } = leftoverCalc();
+    const q = parseFloat(p.querySelector('[name=qty]').value);
+    Object.assign(f, { leftover: k[0], place, bought: made, expires, unit: 'portions', qty: isNaN(q) ? '' : Math.max(0, q), spot: p.querySelector('[name=spot]').value.trim(), opened: true });
+    if (sheetState.isNew || !(+f.startQty >= +f.qty)) f.startQty = f.qty;
+    const wasNew = sheetState.isNew; put('food', f); closeSheet();
+    if (wasNew && tab !== 'kitchen') { tab = 'kitchen'; history.replaceState(null, '', '#kitchen'); window.scrollTo(0, 0); render(); }
+    toast(wasNew ? `Added ${f.name}, eat by ${dayLabel(f.expires)}` : 'Saved');
+  }
 
   // ---------- Fridge map (PC): a top-freezer fridge with its doors swung open ----------
   // zone id, label (saved as the item's spot), place
@@ -1862,6 +1911,7 @@
       <button class="choice" data-act="new-project"><span class="e">${ic('folder')}</span><span>New project<small>A bigger job with several steps, like a house project</small></span></button>
       <button class="choice" data-act="new-food"><span class="e">${ic('fridge')}</span><span>Add food<small>Something in the fridge, freezer or pantry, with its expiry date</small></span></button>
       <button class="choice" data-act="scan" data-id="kitchen"><span class="e">${ic('scan')}</span><span>Scan food in<small>Read the barcode with your camera and fill in the details</small></span></button>
+      <button class="choice" data-act="new-leftover"><span class="e">${ic('flame')}</span><span>Leftovers<small>Cooked food going in the fridge or freezer, with a safe eat-by date</small></span></button>
       <button class="choice" data-act="new-meal"><span class="e">${ic('flame')}</span><span>Log a meal<small>What you ate and its calories</small></span></button>
       <button class="choice" data-act="new-debt"><span class="e">${ic('receipt')}</span><span>New debt<small>A card, loan or money you owe, with a payoff plan</small></span></button>
     `);
@@ -2038,7 +2088,7 @@
         calsDirty = true; put('apps', a); closeSheet(); toast(`Connected ${a.name}`); return;
       }
       case 'new-food': return foodSheet({ id: uid(), name: '', place: foodFilter === 'freezer' || foodFilter === 'pantry' ? foodFilter : 'fridge', qty: '', unit: 'pcs', expires: '', opened: false, notes: '', created: Date.now() }, true);
-      case 'edit-food': { const f = get('food', id); if (f) foodSheet(f, false); return; }
+      case 'edit-food': { const f = get('food', id); if (f) (f.leftover ? leftoverSheet(f, false) : foodSheet(f, false)); return; }
       case 'sw': el.classList.toggle('on'); el.setAttribute('aria-checked', el.classList.contains('on')); return;
       case 'exp-in': $('#sheet [name=expires]').value = addDays(today(), +id); return;
       case 'exp-guess': { const p = $('#sheet .panel-s'), n = p.querySelector('[name=name]').value.trim(); if (!n) return p.querySelector('[name=name]').focus(); const pl = p.querySelector('[data-seg=place] .on')?.dataset.v || 'fridge'; let d = guessDays(n, pl); if (p.querySelector('#f-opened').classList.contains('on') && pl === 'fridge') d = Math.min(d, 5); p.querySelector('[name=expires]').value = addDays(today(), d); return; }
@@ -2071,6 +2121,8 @@
       case 'food-filter': foodFilter = id; if (tab !== 'kitchen') { tab = 'kitchen'; history.replaceState(null, '', '#kitchen'); } return render();
       case 'open-recipe': return recipeSheet(id);
       case 'scan': return scanSheet(id || 'kitchen');
+      case 'new-leftover': return leftoverSheet({ id: uid(), name: '', leftover: 'meat', place: 'fridge', qty: '', unit: 'portions', bought: today(), expires: '', opened: true, notes: '', created: Date.now() }, true);
+      case 'save-leftover': return saveLeftover();
       case 'scan-skip': return foodSheet({ id: uid(), name: '', place: 'fridge', qty: '', unit: 'pcs', expires: '', bought: today(), opened: false, notes: '', created: Date.now() }, true);
       case 'stock-count': return countSheet();
       case 'cnt-gone': { const on = el.getAttribute('aria-pressed') !== 'true'; el.setAttribute('aria-pressed', on); el.closest('.cnt').classList.toggle('gone', on); return; }
@@ -2182,7 +2234,8 @@
     }
   });
   document.addEventListener('change', ev => { const k = ev.target.dataset?.set; if (k) setSetting(k, ev.target.value.trim()); });
-  document.addEventListener('input', ev => { if (sheetState && sheetState.kind === 'meal' && ev.target.matches('[data-recalc]')) recalcMeal(); });
+  document.addEventListener('input', ev => { if (sheetState && sheetState.kind === 'meal' && ev.target.matches('[data-recalc]')) recalcMeal(); if (sheetState && sheetState.kind === 'leftover') leftoverDate(); });
+  document.addEventListener('click', ev => { if (sheetState && sheetState.kind === 'leftover' && ev.target.closest('[data-seg] button')) setTimeout(leftoverDate, 0); });
   document.addEventListener('change', ev => {
     if (sheetState && sheetState.kind === 'meal' && ev.target.matches('[data-recalc]')) recalcMeal();
     if (ev.target.id === 'scanfile' && ev.target.files && ev.target.files[0]) {

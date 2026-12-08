@@ -672,3 +672,12 @@ label.btn { cursor: pointer; }
 .fchip.dragging { opacity: .4; }
 .floose { border: 1.5px dashed var(--line-2); border-bottom: 1.5px dashed var(--line-2); border-radius: 12px; padding: 12px; }
 .floose.over { border-color: var(--accent); }
+
+/* ---------- Leftovers ---------- */
+.seg.wrap { flex-wrap: wrap; }
+.seg.wrap button { flex: 1 1 45%; padding: 6px 8px; line-height: 1.2; }
+.safe { margin: -4px 0 16px; padding: 10px 12px; border-radius: 10px; background: var(--good-soft); }
+.safe b { display: block; font-size: 15px; color: var(--good); }
+.safe span { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.safe.warn { background: var(--warn-soft); } .safe.warn b { color: var(--warn); }
+.safe.bad { background: var(--bad-soft); } .safe.bad b { color: var(--bad); }
