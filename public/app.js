@@ -5,7 +5,7 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const ic = (name, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-  const COLLS = ['tasks', 'events', 'lists', 'done', 'settings', 'feeds', 'apps', 'projects', 'debts', 'food', 'foodlog', 'recipes'];
+  const COLLS = ['tasks', 'events', 'lists', 'done', 'settings', 'feeds', 'apps', 'projects', 'debts', 'food', 'foodlog', 'recipes', 'products', 'meals'];
   const LS = 'meadow-v1';
 
   // ---------- dates (all as local 'YYYY-MM-DD') ----------
@@ -333,7 +333,7 @@
   const statusTag = st => `<span class="tag ${{ active: 'blue', planned: '', paused: 'warn', done: 'good' }[st] || ''}">${esc((STATUSES.find(x => x[0] === st) || STATUSES[1])[1])}</span>`;
 
   // ---------- rendering ----------
-  const PAGES = ['home', 'tasks', 'calendar', 'projects', 'money', 'debts', 'kitchen', 'games', 'connections', 'settings', 'more'];
+  const PAGES = ['home', 'tasks', 'calendar', 'projects', 'money', 'debts', 'kitchen', 'meals', 'games', 'connections', 'settings', 'more'];
   let tab = { today: 'home', me: 'settings' }[location.hash.slice(1)] || location.hash.slice(1) || 'home';
   if (!PAGES.includes(tab)) tab = 'home';
   let listFilter = 'all', showDone = false, calMonth = today().slice(0, 7), calSel = today(), projOpen = null;
@@ -350,30 +350,30 @@
   }
   const NAV = [
     ['home', 'grid', 'Home'], ['tasks', 'check', 'Tasks'], ['calendar', 'cal', 'Calendar'], ['projects', 'folder', 'Projects'],
-    ['money', 'wallet', 'Money'], ['debts', 'receipt', 'Debts'], ['kitchen', 'fridge', 'Kitchen'], ['games', 'dice', 'Game nights'], ['connections', 'link', 'Connections'], ['settings', 'gear', 'Settings'],
+    ['money', 'wallet', 'Money'], ['debts', 'receipt', 'Debts'], ['kitchen', 'fridge', 'Kitchen'], ['meals', 'flame', 'Meals'], ['games', 'dice', 'Game nights'], ['connections', 'link', 'Connections'], ['settings', 'gear', 'Settings'],
   ];
   function drawSide() {
     const counts = { tasks: dueToday().length + overdue().length || '', projects: projects().filter(p => p.status === 'active').length || '', debts: openDebts().length || '', kitchen: useSoon().length || '' };
     $('#side').innerHTML = `<div class="brand"><img src="/icon.svg" alt="">Meadow</div>
       <button class="add" data-act="add">${ic('plus', 's')}New</button>
-      ${NAV.map(([id, icon, name], i) => `${i === 4 || i === 8 ? '<div class="gap"></div>' : ''}<button class="nav ${tab === id ? 'on' : ''}" data-tab="${id}" aria-current="${tab === id ? 'page' : 'false'}">${ic(icon, 'm')}${name}${counts[id] ? `<span class="c">${counts[id]}</span>` : ''}</button>`).join('')}
+      ${NAV.map(([id, icon, name], i) => `${i === 4 || i === 9 ? '<div class="gap"></div>' : ''}<button class="nav ${tab === id ? 'on' : ''}" data-tab="${id}" aria-current="${tab === id ? 'page' : 'false'}">${ic(icon, 'm')}${name}${counts[id] ? `<span class="c">${counts[id]}</span>` : ''}</button>`).join('')}
       <div class="foot">${syncState === 'offline' ? 'Offline. Changes are saved on this device.' : 'Synced with your PC'}</div>`;
   }
   function render() {
     document.body.dataset.theme = themeMode();
     const meta = document.querySelector('meta[name=theme-color]');
     if (meta) meta.content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#f3f2ec';
-    const navTab = ['projects', 'money', 'debts', 'kitchen', 'games', 'connections', 'settings'].includes(tab) ? 'more' : tab;
+    const navTab = ['projects', 'money', 'debts', 'kitchen', 'meals', 'games', 'connections', 'settings'].includes(tab) ? 'more' : tab;
     document.querySelectorAll('#tabs [data-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tab === navTab); b.setAttribute('aria-current', b.dataset.tab === navTab ? 'page' : 'false'); });
     const d = new Date(), date = `${WDL[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()}`;
     const titles = {
       home: `<small>${date}</small>Overview`, tasks: `<small>${openTasks().length} open</small>Tasks`, calendar: `<small>${date}</small>Calendar`,
-      projects: `<small>${projects().filter(p => p.status === 'active').length} in progress</small>Projects`, money: '<small>From Money Quest</small>Money', debts: `<small>${openDebts().length} open</small>Debts`, kitchen: `<small>${food().length} items · ${useSoon().length} to use soon</small>Kitchen`,
+      projects: `<small>${projects().filter(p => p.status === 'active').length} in progress</small>Projects`, money: '<small>From Money Quest</small>Money', debts: `<small>${openDebts().length} open</small>Debts`, kitchen: `<small>${food().length} items · ${useSoon().length} to use soon</small>Kitchen`, meals: `<small>${Math.round(dayTotals(today()).kcal)} of ${kcalGoal()} kcal today</small>Meals`,
       games: '<small>From Dice and Luck</small>Game nights', connections: '<small>Apps and calendars</small>Connections', settings: '<small>Meadow</small>Settings', more: '<small>Everything else</small>More',
     };
     $('#title').innerHTML = titles[tab];
     const keepScroll = window.scrollY;
-    $('#app').innerHTML = { home: viewHome, tasks: viewTasks, calendar: viewCalendar, projects: viewProjects, money: viewMoney, debts: viewDebts, kitchen: viewKitchen, games: viewGames, connections: viewConnections, settings: viewSettings, more: viewMore }[tab]();
+    $('#app').innerHTML = { home: viewHome, tasks: viewTasks, calendar: viewCalendar, projects: viewProjects, money: viewMoney, debts: viewDebts, kitchen: viewKitchen, meals: viewMeals, games: viewGames, connections: viewConnections, settings: viewSettings, more: viewMore }[tab]();
     window.scrollTo(0, keepScroll);
     drawSide(); drawSync();
     fresh = null;
@@ -650,6 +650,7 @@
         ${homeMoney()}
         ${homeDebts()}
         ${homeKitchen()}
+        ${homeMeals()}
         ${homeProjects()}
         ${homeGames()}
         ${homeConnections()}
@@ -951,11 +952,11 @@
 
   // ---------- Kitchen: what's in the fridge, what to use first, what to cook ----------
   const PLACES = [['fridge', 'Fridge'], ['freezer', 'Freezer'], ['pantry', 'Pantry']];
-  const UNITS = ['pcs', 'g', 'kg', 'ml', 'L', 'pack', 'slices', 'cups', 'cans', 'bottles'];
+  const UNITS = ['pcs', 'g', 'kg', 'ml', 'L', 'pack', 'slices', 'cups', 'cans', 'bottles', 'portions', 'containers'];
   // rough "best before" guesses in days, used when you don't enter an expiry date
   const SHELF = [
     [['chicken', 'turkey', 'ground', 'mince', 'fish', 'salmon', 'shrimp', 'tuna steak'], 2], [['beef', 'pork', 'steak', 'sausage'], 3],
-    [['leftover', 'cooked rice', 'soup', 'stew'], 4], [['berries', 'berry', 'strawberr', 'raspberr', 'blueberr', 'avocado'], 4],
+    [['soup'], 2], [['leftover', 'cooked', 'cooked rice', 'stew', 'chili', 'casserole', 'curry', 'lasagna', 'pizza'], 3], [['berries', 'berry', 'strawberr', 'raspberr', 'blueberr', 'avocado'], 4],
     [['lettuce', 'spinach', 'salad', 'herbs', 'cilantro', 'parsley', 'basil', 'mushroom', 'broccoli', 'banana', 'tofu'], 5],
     [['bread', 'bun', 'bagel', 'ham', 'deli', 'cream'], 6], [['milk', 'juice', 'tomato', 'cucumber', 'zucchini', 'pepper', 'grape', 'bacon'], 7],
     [['yogurt', 'yoghurt', 'hummus', 'sour cream', 'cottage'], 10], [['tortilla', 'wrap'], 14],
@@ -1028,7 +1029,7 @@
     return `<div class="food ${i ? '' : 'first'}">
       <div class="fmain" data-act="edit-food" data-id="${f.id}" role="button" tabindex="0">
         <span class="fresh ${st.cls}"><b>${esc(st.label)}</b>${f.expires && Math.abs(daysLeft(f)) > 1 ? `<small>${shortDay(f.expires)}</small>` : ''}</span>
-        <span class="lt"><b>${esc(f.name)}</b><span>${esc((PLACES.find(p => p[0] === f.place) || PLACES[0])[1])}${fmtQty(f) ? ` · <span class="num">${esc(fmtQty(f))}</span> left` : ''}${f.opened ? ' · opened' : ''}</span>
+        <span class="lt"><b>${esc(f.name)}</b><span>${esc((PLACES.find(p => p[0] === f.place) || PLACES[0])[1])}${f.leftover ? ` · leftovers, made ${esc(shortDay(f.bought || today()).toLowerCase())}` : ''}${f.spot ? ` · ${esc(f.spot)}` : ''}${fmtQty(f) ? ` · <span class="num">${esc(fmtQty(f))}</span> left` : ''}${f.opened ? ' · opened' : ''}${f.restock ? ' · <span class="restock">restock</span>' : ''}</span>
         ${pct != null && pct < 100 ? `<span class="bar ${pct <= 25 ? 'warn' : 'blue'}" role="img" aria-label="${pct}% left"><i style="width:${pct}%"></i></span>` : ''}</span>
       </div>
       <div class="facts"><button class="fa" data-act="use-food" data-id="${f.id}" aria-label="Used some ${esc(f.name)}">${ic('chart', 's')}<span>Use</span></button><button class="fa good" data-act="eat-food" data-id="${f.id}" aria-label="Finished ${esc(f.name)}">${ic('check', 's')}<span>Done</span></button><button class="fa bad" data-act="toss-food" data-id="${f.id}" aria-label="Threw out ${esc(f.name)}">${ic('x', 's')}<span>Toss</span></button></div>
@@ -1044,7 +1045,7 @@
   }
   function viewKitchen() {
     const items = food().sort(sortFood), soon = useSoon(), expired = items.filter(f => daysLeft(f) < 0), w = wasteStats(), matches = recipeMatches(), canMake = matches.filter(m => m.can).length;
-    const shown = foodFilter === 'soon' ? items.filter(f => daysLeft(f) != null && daysLeft(f) <= 7) : foodFilter === 'all' ? items : items.filter(f => f.place === foodFilter);
+    const shown = foodFilter === 'soon' ? items.filter(f => daysLeft(f) != null && daysLeft(f) <= 7) : foodFilter === 'left' ? items.filter(f => f.leftover) : foodFilter === 'all' ? items : items.filter(f => f.place === foodFilter);
     const count = p => items.filter(f => f.place === p).length;
     const wmax = Math.max(1, ...w.weeks.map(x => x.used + x.wasted));
     return `<section class="panel kpis span-3" aria-label="Kitchen at a glance">
@@ -1055,10 +1056,12 @@
         <div class="kpi"><span class="k">${ic('x', 'warn')}Wasted</span><span class="v num ${w.wasted ? 'warn' : ''}">${w.wasted}</span><span class="d">${w.used + w.wasted ? `${100 - w.rate}% eaten, not wasted` : 'this month'}</span><span class="meter ${w.rate > 20 ? 'warn' : 'good'}"><i style="width:${100 - w.rate}%"></i></span></div>
         <div class="kpi"><span class="k">${ic('book', 'accent')}Can cook</span><span class="v num">${canMake}</span><span class="d">recipes right now</span></div>
       </section>
+      ${fridgeMap(items)}
       <div class="cols" style="margin-top:14px">
         <section class="panel">${panelHead('fridge', 'Your food', `<span class="count">${shown.length}</span>`, 'accent')}
-          <form class="quick" data-form="quick-food"><label class="sr" for="qfood">Add food</label><input id="qfood" name="q" placeholder="Add food, e.g. “milk 2L” or “chicken fri”" autocomplete="off" enterkeyhint="done"><button>Add</button></form>
-          <div class="chips">${[['all', 'All', items.length], ['soon', 'This week', items.filter(f => daysLeft(f) != null && daysLeft(f) <= 7).length], ...PLACES.map(([id, n]) => [id, n, count(id)])].map(([id, n, c]) => `<button class="chip ${foodFilter === id ? 'on' : ''}" data-act="food-filter" data-id="${id}" aria-pressed="${foodFilter === id}">${n} <span class="c">${c}</span></button>`).join('')}</div>
+          <form class="quick" data-form="quick-food"><label class="sr" for="qfood">Add food</label><input id="qfood" name="q" placeholder="Add food, e.g. “milk 2L” or “chicken fri”" autocomplete="off" enterkeyhint="done"><button type="button" class="qscan" data-act="scan" data-id="kitchen" aria-label="Scan a barcode" title="Scan a barcode">${ic('scan')}</button><button>Add</button></form>
+          <div class="stockbar"><button type="button" data-act="scan" data-id="kitchen">${ic('scan', 's')}Scan in</button><button type="button" data-act="new-leftover">${ic('flame', 's')}Leftovers</button><button type="button" data-act="stock-count" ${items.length ? '' : 'disabled'}>${ic('list', 's')}Stock check</button><span>${lastCountLabel()}</span></div>
+          <div class="chips">${[['all', 'All', items.length], ['soon', 'This week', items.filter(f => daysLeft(f) != null && daysLeft(f) <= 7).length], ...(items.some(f => f.leftover) ? [['left', 'Leftovers', items.filter(f => f.leftover).length]] : []), ...PLACES.map(([id, n]) => [id, n, count(id)])].map(([id, n, c]) => `<button class="chip ${foodFilter === id ? 'on' : ''}" data-act="food-filter" data-id="${id}" aria-pressed="${foodFilter === id}">${n} <span class="c">${c}</span></button>`).join('')}</div>
           ${shown.length ? shown.map(foodRow).join('') : `<div class="empty">${items.length ? 'Nothing here.' : 'Add what\'s in your fridge, freezer and cupboards. Meadow guesses the expiry date if you leave it out, tells you what to use first, and suggests what to cook.'}</div>`}
         </section>
         <div>
@@ -1066,6 +1069,7 @@
             ${matches.length ? matches.slice(0, 6).map((m, i) => `<button class="recipe ${i ? '' : 'first'}" data-act="open-recipe" data-id="${m.r.id}"><span class="lt"><b>${esc(m.r.name)}${m.r.mine ? ' <span class="tag">mine</span>' : ''}</b><span>${m.can ? `<span class="okk">You have it all</span>` : `Missing ${esc(m.missing.join(', '))}`} · ${m.r.mins} min</span>${m.urgent.length ? `<span class="uses">Uses up ${esc(m.urgent.map(f => f.name).join(', '))}</span>` : ''}</span><span class="have num">${m.used.length}<small>yours</small></span></button>`).join('')
               : '<div class="empty">Add some food and recipes that use it show up here, with the ones that use up expiring things first.</div>'}
           </section>
+          ${ideasPanel()}
           <section class="panel">${panelHead('chart', 'Food waste', '<span class="count">8 weeks</span>', 'accent')}
             <div class="wbars" role="img" aria-label="Eaten and wasted items per week for 8 weeks">${w.weeks.map((x, i) => `<div title="Week of ${shortDay(x.a)}: ${x.used} eaten, ${x.wasted} wasted"><i class="u" style="height:${x.used / wmax * 100}%"></i><i class="w" style="height:${x.wasted / wmax * 100}%"></i><span>${i === 7 ? 'now' : ''}</span></div>`).join('')}</div>
             <div class="legend" style="border:0;margin-top:6px;padding:0"><span><i class="dotc" style="background:var(--heat3)"></i>Eaten</span><span><i class="dotc" style="background:var(--warn)"></i>Thrown out</span></div>
@@ -1082,6 +1086,463 @@
       ${best ? `<button class="recipe first" style="margin-top:8px;border-top:1px dashed var(--line)" data-act="open-recipe" data-id="${best.r.id}"><span class="lt"><b>Tonight: ${esc(best.r.name)}</b><span>${best.urgent.length ? `Uses up ${esc(best.urgent.map(f => f.name).join(', '))}` : 'You have everything'} · ${best.r.mins} min</span></span><span class="go">${ic('right', 's')}</span></button>` : ''}
     </section>`;
   }
+
+  // ---------- Stock like a warehouse: barcodes, received dates, shelf spots, stock checks ----------
+  const product = code => (code ? get('products', 'bc' + code) : null);
+  const sameCode = code => food().filter(f => f.barcode && f.barcode === code);
+  function lastCountLabel() {
+    const at = settings().lastCount;
+    if (!at) return 'Never stock-checked';
+    const n = diffDays(at, today());
+    return `Checked ${n === 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'}`;
+  }
+  // grams in an amount of something, so calories can be worked out from what you use
+  function gramsOf(amount, unit, f) {
+    const a = +amount; if (!(a > 0)) return null;
+    if (unit === 'g' || unit === 'ml') return a;
+    if (unit === 'kg' || unit === 'L') return a * 1000;
+    if (unit === 'serving') return f && +f.servingG > 0 ? a * f.servingG : null;
+    return f && +f.unitG > 0 ? a * f.unitG : null;
+  }
+  const NUT = ['kcal100', 'p100', 'c100', 'f100', 'servingG', 'unitG', 'perMl'];
+  const nutOf = x => { const o = {}; for (const k of NUT) if (x && x[k] != null && x[k] !== '') o[k] = x[k]; return o; };
+  const per = x => (x && x.perMl ? '100 ml' : '100 g');
+  function nutLine(x) {
+    if (!x || x.kcal100 == null) return '';
+    return `<b class="num">${Math.round(x.kcal100)} kcal</b> per ${per(x)}${x.p100 != null ? ` · protein ${x.p100} g · carbs ${x.c100 ?? '?'} g · fat ${x.f100 ?? '?'} g` : ''}`;
+  }
+  async function lookupCode(code) {
+    const mine = product(code);
+    try {
+      const r = await fetch('/api/food/barcode?code=' + encodeURIComponent(code));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (j.found) return mine ? { ...j, ...mine, found: true, mine: true } : j; // what you saved last time wins
+      if (mine) return { ...mine, found: true, mine: true };
+      return j.error ? { error: j.error, code } : { found: false, code };
+    } catch { return mine ? { ...mine, found: true, mine: true } : { error: 'offline', code }; }
+  }
+  // the next time you scan the same barcode, Meadow fills in what you typed this time (even offline)
+  function rememberProduct(f) {
+    const cur = product(f.barcode) || {};
+    const shelf = f.bought && f.expires ? diffDays(f.bought, f.expires) : null;
+    put('products', { ...cur, id: 'bc' + f.barcode, code: f.barcode, name: f.name, brand: f.brand || cur.brand || '', place: f.place, qty: f.startQty, unit: f.unit, ...nutOf(f), shelfDays: shelf != null && shelf >= 0 ? shelf : cur.shelfDays ?? null, seen: Date.now() });
+  }
+  function productNote(sc) {
+    if (sc.found) return `<div class="scaninfo">${sc.image ? `<img src="${esc(sc.image)}" alt="" loading="lazy">` : `<span class="lic accent">${ic('scan', 'm')}</span>`}<div><b>${esc(sc.name)}</b><span>${[sc.brand, sc.quantity].filter(Boolean).map(esc).join(' · ')}${sc.mine ? `${sc.brand || sc.quantity ? ' · ' : ''}remembered from last time` : ''}</span>${sc.kcal100 != null ? `<span>${nutLine(sc)}</span>` : ''}</div>${sc.grade ? `<span class="grade g-${esc(sc.grade)}" title="Nutri-Score">${esc(sc.grade.toUpperCase())}</span>` : ''}</div>`;
+    return `<p class="note warn" style="margin:-4px 0 12px">${sc.error === 'offline' ? 'Your PC couldn\'t reach the product database right now.' : 'This barcode isn\'t in the product database yet.'} Fill it in once and Meadow remembers it the next time you scan it.</p>`;
+  }
+  function restock(f) {
+    const title = `Buy ${f.name}`;
+    if (openTasks().some(t => t.title.toLowerCase() === title.toLowerCase())) return false;
+    addTask({ title, list: 'inbox' }); return true;
+  }
+
+  let scanFor = 'kitchen';
+  function scanSheet(purpose) {
+    scanFor = purpose === 'meal' ? 'meal' : 'kitchen';
+    openSheet(`
+      <h3>${scanFor === 'meal' ? 'Scan what you ate' : 'Scan food in'}</h3>
+      <div class="scanbox"><video id="scanvid" playsinline muted autoplay></video><div class="scanaim" aria-hidden="true"><i></i></div><div class="scanmsg" id="scanmsg" role="status">Starting the camera…</div></div>
+      <form class="quick" data-form="scan-code" style="margin-top:12px"><label class="sr" for="scode">Barcode number</label><input id="scode" name="q" inputmode="numeric" placeholder="Or type the number under the barcode" autocomplete="off" enterkeyhint="search"><button>Look up</button></form>
+      <div class="btnrow"><label class="btn" tabindex="0">${ic('download', 's')}Use a photo<input type="file" accept="image/*" capture="environment" id="scanfile" hidden></label>${scanFor === 'kitchen' ? '<button class="btn" data-act="scan-skip">No barcode</button>' : ''}<button class="btn" data-act="close">Done</button></div>
+    `, { kind: 'scan', purpose: scanFor });
+    const msg = t => { const m = $('#scanmsg'); if (m) m.textContent = t; };
+    if (!window.MeadowScan) return msg('The scanner didn\'t load. Type the number instead.');
+    const v = $('#scanvid');
+    v.addEventListener('playing', () => msg('Hold the barcode inside the box'), { once: true });
+    MeadowScan.start(v, gotCode, err => {
+      $('.scanbox')?.classList.add('off');
+      msg({ denied: 'The camera is blocked. Allow it for Meadow in your phone\'s settings, or use a photo or type the number.', 'no-camera': 'No camera available here. Use a photo or type the number.', 'no-reader': 'The barcode reader couldn\'t load. Type the number instead.' }[err] || 'Camera not available.');
+    });
+  }
+  async function gotCode(code) {
+    if (!sheetState || sheetState.kind !== 'scan') return;
+    const purpose = sheetState.purpose, msg = $('#scanmsg');
+    if (msg) msg.textContent = `Found ${code}. Looking it up…`;
+    $('.scanbox')?.classList.add('hit');
+    const sc = await lookupCode(code);
+    if (!sheetState || sheetState.kind !== 'scan') return; // closed while looking up
+    return purpose === 'meal' ? mealFromScan(code, sc) : foodFromScan(code, sc);
+  }
+  function foodFromScan(code, sc) {
+    const known = sc.found, f = { id: uid(), name: known ? sc.name : '', brand: known ? sc.brand || '' : '', barcode: code, place: (known && sc.place) || 'fridge', qty: '', unit: 'pcs', expires: '', bought: today(), opened: false, notes: '', created: Date.now(), ...(known ? nutOf(sc) : {}) };
+    if (known && sc.mine && sc.unit) { f.qty = sc.qty ?? ''; f.unit = sc.unit; }
+    else if (known && sc.count) { f.qty = sc.count; f.unit = 'pcs'; if (sc.size) f.unitG = sc.size; }
+    else if (known && sc.size && ['g', 'kg', 'ml', 'L'].includes(sc.unit)) { f.qty = sc.size; f.unit = sc.unit; }
+    else if (known) { f.qty = 1; f.unit = 'pcs'; if (sc.size) f.unitG = sc.unit === 'kg' || sc.unit === 'L' ? sc.size * 1000 : sc.size; }
+    f.startQty = f.qty;
+    if (known && sc.shelfDays != null) f.expires = addDays(today(), sc.shelfDays);
+    if (f.name && !f.expires) f.expires = ''; // you type the date from the package
+    foodSheet(f, true, sc);
+  }
+  function mealFromScan(code, sc) {
+    const stocked = sameCode(code).sort(sortFood)[0];
+    if (stocked) return mealSheet({ id: uid(), name: stocked.name, meal: mealNow(), day: curMealDay(), kcal: '', p: '', c: '', f: '', amount: '', foodId: stocked.id, at: Date.now() }, true, { f: stocked });
+    const basis = sc.found ? { name: sc.name, ...nutOf(sc) } : null;
+    mealSheet({ id: uid(), name: sc.found ? sc.name : '', meal: mealNow(), day: curMealDay(), kcal: '', p: '', c: '', f: '', amount: '', barcode: code, at: Date.now() }, true, basis ? { p: basis } : null, sc.found ? null : sc);
+  }
+
+  // a stock check: go shelf by shelf, fix amounts, mark what's gone
+  function countSheet() {
+    const items = food().sort((a, b) => (a.spot || '~').localeCompare(b.spot || '~') || sortFood(a, b));
+    openSheet(`
+      <h3>Stock check</h3>
+      <p class="muted" style="margin:-8px 0 8px">Go shelf by shelf, like a cycle count. Fix any amount that's off and tap Gone for anything that isn't there anymore.</p>
+      ${PLACES.map(([pl, pn]) => { const xs = items.filter(f => f.place === pl); return xs.length ? `<div class="group">${pn}<span class="c">${xs.length}</span></div>${xs.map(f => `<div class="cnt" data-id="${f.id}"><span class="lt"><b>${esc(f.name)}</b><span>${[f.spot, freshState(f).label].filter(Boolean).map(esc).join(' · ')}</span></span><input class="inp num" data-cnt="${f.id}" inputmode="decimal" value="${f.qty === '' || f.qty == null ? '' : +f.qty}" placeholder="?" aria-label="How much ${esc(f.name)}"><span class="u">${esc(f.unit || 'pcs')}</span><button type="button" class="gonebtn" data-act="cnt-gone" aria-pressed="false">Gone</button></div>`).join('')}` : ''; }).join('')}
+      <div class="btnrow"><button class="btn" data-act="close">Cancel</button><button class="btn solid" data-act="save-count">Save count</button></div>
+    `, { kind: 'count' });
+  }
+  function saveCount() {
+    let changed = 0, gone = 0;
+    document.querySelectorAll('#sheet .cnt').forEach(row => {
+      const f = get('food', row.dataset.id); if (!f) return;
+      if (row.classList.contains('gone')) { put('food', { ...f, gone: 'missing', goneAt: Date.now() }); gone++; return; }
+      const v = row.querySelector('[data-cnt]').value.trim(), q = parseFloat(v);
+      const nq = v === '' ? '' : isNaN(q) ? f.qty : Math.max(0, q);
+      if (String(nq) !== String(f.qty ?? '')) {
+        changed++;
+        if (nq === 0) { put('food', { ...f, qty: 0, gone: 'missing', goneAt: Date.now() }); gone++; changed--; }
+        else put('food', { ...f, qty: nq, startQty: nq !== '' && nq > (+f.startQty || 0) ? nq : f.startQty, countedAt: Date.now() });
+      }
+    });
+    setSetting('lastCount', today()); closeSheet();
+    toast(changed || gone ? `Stock check saved: ${changed} corrected, ${gone} gone` : 'Stock check saved. Everything matched.');
+  }
+
+  // ---------- popular recipes online, for what you need to use up ----------
+  let ideaFor = null;
+  const ideaCache = {};
+  const GENERIC = new Set(['fresh', 'ground', 'chopped', 'large', 'small', 'medium', 'boneless', 'skinless', 'breast', 'breasts', 'thighs', 'fillet', 'fillets', 'powder', 'sliced', 'diced', 'minced', 'whole', 'dried', 'leaves', 'juice', 'extra', 'virgin', 'plain', 'white', 'black', 'green', 'unsalted', 'salted', 'free', 'range', 'organic', 'light', 'heavy', 'sauce', 'cooked', 'frozen']);
+  function haveIng(items, name) {
+    const k = String(name).toLowerCase().trim();
+    if (has(items, k)) return true;
+    return k.split(/[\s,-]+/).some(w => w.length > 3 && !GENERIC.has(w) && has(items, w.replace(/(oes|es|s)$/, m => (m === 'oes' ? 'o' : ''))));
+  }
+  function ideaPicks() {
+    const out = [];
+    for (const f of food().sort(sortFood)) {
+      const k = f.name.replace(/\s+\d.*$/, '').trim();
+      if (k && !out.some(n => n.toLowerCase() === k.toLowerCase())) out.push(k);
+      if (out.length >= 5) break;
+    }
+    return out;
+  }
+  async function loadIdeas(name) {
+    const k = name.toLowerCase(); ideaCache[k] = { loading: true };
+    try { const r = await fetch('/api/food/ideas?i=' + encodeURIComponent(name)); const j = await r.json(); ideaCache[k] = j.error ? { error: j.error, at: Date.now() } : j; }
+    catch { ideaCache[k] = { error: 'offline', at: Date.now() }; }
+    if (tab === 'kitchen') render();
+  }
+  function ideasPanel() {
+    const picks = ideaPicks(); if (!picks.length) return '';
+    if (!ideaFor || !picks.includes(ideaFor)) ideaFor = picks[0];
+    const k = ideaFor.toLowerCase(); let c = ideaCache[k];
+    if (!c || (c.error && Date.now() - c.at > 60000)) { loadIdeas(ideaFor); c = { loading: true }; }
+    const web = `https://www.google.com/search?q=${encodeURIComponent('easy recipes with ' + ideaFor)}`;
+    const body = c.loading ? '<div class="empty">Looking for popular recipes…</div>'
+      : c.error ? `<div class="empty">Your PC can't reach the recipe site right now. ${openLink(web, 'Search the web')}</div>`
+      : !c.meals.length ? `<div class="empty">No popular recipes found for ${esc(ideaFor)}. ${openLink(web, 'Search the web')}</div>`
+      : `<div class="ideas">${c.meals.slice(0, 6).map(m => `<button class="idea" data-act="open-idea" data-id="${esc(m.id)}">${m.thumb ? `<img src="${esc(m.thumb)}/preview" alt="" loading="lazy">` : '<span class="noimg"></span>'}<span>${esc(m.name)}</span></button>`).join('')}</div>`;
+    return `<section class="panel">${panelHead('sparkle', 'Popular recipes online', openLink(web, 'Web'), 'accent')}
+      <div class="chips">${picks.map(n => `<button class="chip ${n === ideaFor ? 'on' : ''}" data-act="idea-for" data-id="${esc(n)}" aria-pressed="${n === ideaFor}">${esc(n)}</button>`).join('')}</div>
+      ${body}
+      ${c.meals && c.meals.length ? `<div class="note">Recipes from TheMealDB with ${esc(c.ingredient || ideaFor)}. Your soonest-to-expire food comes first.</div>` : ''}
+    </section>`;
+  }
+  async function ideaSheet(id) {
+    openSheet('<h3>Loading recipe…</h3>', { kind: 'idea', id });
+    let j; try { j = await (await fetch('/api/food/idea?id=' + encodeURIComponent(id))).json(); } catch { j = { error: 'offline' }; }
+    if (!sheetState || sheetState.id !== id) return;
+    if (j.error) return openSheet('<h3>Couldn\'t load that recipe</h3><p class="muted">Your PC needs the internet to fetch recipes. Try again in a bit.</p><div class="btnrow"><button class="btn solid" data-act="close">Close</button></div>', { kind: 'idea' });
+    const items = food(), got = j.ingredients.filter(x => haveIng(items, x.name)).length;
+    openSheet(`
+      ${j.thumb ? `<img class="ideaimg" src="${esc(j.thumb)}" alt="">` : ''}
+      <h3>${esc(j.name)}</h3>
+      <p class="muted" style="margin:-8px 0 12px">${[j.area, j.category].filter(Boolean).map(esc).join(' · ')}${j.area || j.category ? ' · ' : ''}you have ${got} of ${j.ingredients.length} ingredients</p>
+      <ul class="ingr">${j.ingredients.map(x => { const ok = haveIng(items, x.name); return `<li class="${ok ? 'got' : 'miss'}">${ic(ok ? 'check' : 'x', 's')}<span>${esc(x.name)}${x.amount ? ` <small>${esc(x.amount)}</small>` : ''}</span></li>`; }).join('')}</ul>
+      <div class="field" style="margin-top:12px"><span class="lbl">How</span>${j.steps.split(/\n+/).filter(x => x.trim()).map(x => `<p class="step">${esc(x.trim())}</p>`).join('')}</div>
+      <div class="minichips">${j.youtube ? openLink(j.youtube, 'Video') : ''}${j.source ? openLink(j.source, 'Original recipe') : ''}</div>
+      <div class="btnrow">${got < j.ingredients.length ? `<button class="btn" data-act="shop-idea">${ic('cart', 's')}Add missing to tasks</button>` : ''}<button class="btn" data-act="save-idea">${ic('book', 's')}Save to my recipes</button><button class="btn solid" data-act="close">Close</button></div>
+    `, { kind: 'idea', id, idea: j });
+  }
+
+  // ---------- Meals and calories ----------
+  const MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snack', 'Snacks']];
+  const mealsOn = d => all('meals').filter(m => m.day === d).sort((a, b) => (a.at || 0) - (b.at || 0));
+  const dayTotals = d => mealsOn(d).reduce((t, m) => ({ kcal: t.kcal + (+m.kcal || 0), p: t.p + (+m.p || 0), c: t.c + (+m.c || 0), f: t.f + (+m.f || 0), n: t.n + 1 }), { kcal: 0, p: 0, c: 0, f: 0, n: 0 });
+  const kcalGoal = () => +settings().kcalGoal || 2000;
+  function mealNow() { const d = new Date(), h = d.getHours() + d.getMinutes() / 60; return h < 10.5 ? 'breakfast' : h < 14.5 ? 'lunch' : h < 17 ? 'snack' : h < 21.5 ? 'dinner' : 'snack'; }
+  let mealDay = null; // null means today
+  const curMealDay = () => mealDay || today();
+  function recentFoods() {
+    const since = addDays(today(), -45), by = {};
+    for (const m of all('meals')) {
+      if (m.day < since) continue;
+      const k = m.name.toLowerCase(), x = by[k] || (by[k] = { m, n: 0 });
+      x.n++; if ((m.at || 0) > (x.m.at || 0)) x.m = m;
+    }
+    return Object.values(by).sort((a, b) => b.n - a.n || (b.m.at || 0) - (a.m.at || 0)).slice(0, 8).map(x => x.m);
+  }
+  const hasNum = v => v !== '' && v != null && !isNaN(+v);
+  function mealRow(m, i) {
+    const bits = [m.amount ? esc(m.amount) : '', hasNum(m.p) ? `P ${Math.round(m.p)} · C ${Math.round(+m.c || 0)} · F ${Math.round(+m.f || 0)}` : '', m.foodId ? 'from your kitchen' : ''].filter(Boolean);
+    return `<button class="line meal ${i ? '' : 'first'}" data-act="edit-meal" data-id="${m.id}"><div class="lt"><b>${esc(m.name)}</b>${bits.length ? `<span>${bits.join(' · ')}</span>` : ''}</div><span class="amt num">${hasNum(m.kcal) ? `${Math.round(m.kcal)}<small> kcal</small>` : '–'}</span></button>`;
+  }
+  function viewMeals() {
+    const d = curMealDay(), t = dayTotals(d), goal = kcalGoal(), left = Math.round(goal - t.kcal), pct = Math.min(100, Math.round(t.kcal / goal * 100));
+    const week = [6, 5, 4, 3, 2, 1, 0].map(i => { const day = addDays(d, -i); return { day, ...dayTotals(day) }; });
+    const logged = week.filter(x => x.n), avg = logged.length ? Math.round(logged.reduce((a, x) => a + x.kcal, 0) / logged.length) : 0;
+    const top = Math.max(goal * 1.2, ...week.map(x => x.kcal));
+    const mk = t.p * 4 + t.c * 4 + t.f * 9, share = v => (mk ? Math.round(v / mk * 100) : 0);
+    const list = mealsOn(d), recent = recentFoods(), isToday = d === today();
+    const mac = (k, icon, name, g, kc) => `<div class="kpi"><span class="k">${ic(icon, 'accent')}${name}</span><span class="v num">${Math.round(g)}<small> g</small></span><span class="d">${mk ? `${share(kc)}% of calories` : isToday ? 'today' : dayLabel(d)}</span></div>`;
+    return `<section class="panel kpis span-3" aria-label="Calories at a glance">
+        <div class="kpi"><span class="k">${ic('flame', 'warn')}Eaten</span><span class="v num">${Math.round(t.kcal)}</span><span class="d">of ${goal} kcal</span><span class="meter ${t.kcal > goal ? 'over' : 'good'}"><i style="width:${pct}%"></i></span></div>
+        <button class="kpi" data-act="kcal-goal"><span class="k">${ic('target', 'accent')}${left >= 0 ? 'Left' : 'Over'}</span><span class="v num ${left < 0 ? 'bad' : ''}">${Math.abs(left)}</span><span class="d">goal ${goal} · change</span></button>
+        ${mac('p', 'dumbbell', 'Protein', t.p, t.p * 4)}${mac('c', 'leaf', 'Carbs', t.c, t.c * 4)}${mac('f', 'sparkle', 'Fat', t.f, t.f * 9)}
+        <div class="kpi"><span class="k">${ic('chart', 'accent')}7-day avg</span><span class="v num">${avg || '–'}</span><span class="d">${logged.length} of 7 days logged</span></div>
+      </section>
+      <div class="cols" style="margin-top:14px">
+        <section class="panel">${panelHead('flame', isToday ? 'Today' : esc(dayLabel(d)), `<span class="daynav"><button class="iconbtn" data-act="meal-day" data-id="-1" aria-label="Previous day">${ic('left', 's')}</button>${isToday ? '' : '<button class="linkbtn" data-act="meal-day" data-id="0">Today</button>'}<button class="iconbtn" data-act="meal-day" data-id="1" aria-label="Next day" ${isToday ? 'disabled' : ''}>${ic('right', 's')}</button></span>`, 'warn')}
+          <form class="quick" data-form="quick-meal"><label class="sr" for="qmeal">Log food</label><input id="qmeal" name="q" placeholder="e.g. “banana 105” or “wrap 450”" autocomplete="off" enterkeyhint="done"><button>Log</button></form>
+          <div class="minichips" style="margin:8px 0 2px"><button type="button" data-act="scan" data-id="meal">${ic('scan', 's')}Scan a barcode</button><button type="button" data-act="meal-pick" ${food().length ? '' : 'disabled'}>${ic('fridge', 's')}From your kitchen</button><button type="button" data-act="new-meal">${ic('plus', 's')}With details</button></div>
+          ${MEALS.map(([k, n]) => { const xs = list.filter(m => (m.meal || 'snack') === k), sum = xs.reduce((a, m) => a + (+m.kcal || 0), 0); return `<div class="group mealgrp"><span>${n}</span><span class="num">${xs.length ? Math.round(sum) + ' kcal' : ''}</span><button class="iconbtn" data-act="new-meal" data-id="${k}" aria-label="Add to ${n}">${ic('plus', 's')}</button></div>${xs.map(mealRow).join('') || '<div class="mealnone">Nothing yet</div>'}`; }).join('')}
+        </section>
+        <div>
+          <section class="panel">${panelHead('repeat', 'Eat it again', '', 'accent')}
+            ${recent.length ? `<div class="relog">${recent.map(m => `<button data-act="relog" data-id="${m.id}"><b>${esc(m.name)}</b><span class="num">${hasNum(m.kcal) ? Math.round(m.kcal) + ' kcal' : ''}</span></button>`).join('')}</div><div class="note">One tap logs it again${isToday ? ' for this meal' : ` on ${esc(dayLabel(d))}`}.</div>` : '<div class="empty">Things you log show up here, so the foods you eat often are one tap away.</div>'}
+          </section>
+          <section class="panel">${panelHead('chart', 'Last 7 days', `<span class="count">goal ${goal}</span>`, 'accent')}
+            <div class="kbars" role="img" aria-label="Calories per day for the last 7 days">${week.map(x => `<div title="${esc(dayLabel(x.day))}: ${Math.round(x.kcal)} kcal"><i class="${x.kcal > goal ? 'over' : ''}" style="height:${x.kcal / top * 100}%"></i><span>${WD[pd(x.day).getDay()].slice(0, 2)}</span></div>`).join('')}<b class="goal" style="bottom:calc(16px + (100% - 16px) * ${(goal / top).toFixed(3)})" aria-hidden="true"></b></div>
+            ${mk ? `<div class="kicker" style="margin-top:12px">Where today's calories came from</div><div class="macrobar" role="img" aria-label="Protein ${share(t.p * 4)}%, carbs ${share(t.c * 4)}%, fat ${share(t.f * 9)}%"><i class="mp" style="width:${share(t.p * 4)}%"></i><i class="mc" style="width:${share(t.c * 4)}%"></i><i class="mf" style="width:${share(t.f * 9)}%"></i></div><div class="legend" style="border:0;margin-top:6px;padding:0"><span><i class="dotc mp"></i>Protein</span><span><i class="dotc mc"></i>Carbs</span><span><i class="dotc mf"></i>Fat</span></div>` : ''}
+            <div class="note">Scan a package or pick something from your kitchen and Meadow works out calories, protein, carbs and fat from the label.</div>
+          </section>
+        </div>
+      </div>`;
+  }
+  function homeMeals() {
+    const t = dayTotals(today());
+    if (!t.n && !all('meals').some(m => m.day >= addDays(today(), -14)) && !settings().kcalGoal) return '';
+    const goal = kcalGoal(), pct = Math.min(100, Math.round(t.kcal / goal * 100));
+    return `<section class="panel">${panelHead('flame', 'Meals', goLink('meals', 'Log'), 'warn')}
+      <div class="kicker">Eaten today</div><div class="big num">${Math.round(t.kcal)} <small class="muted" style="font-size:14px;font-weight:500">of ${goal} kcal</small></div>
+      <div class="bar ${t.kcal > goal ? 'over' : ''}" role="img" aria-label="${pct}% of your goal"><i style="width:${pct}%"></i></div>
+      <div class="kv" style="margin-top:8px"><span>P ${Math.round(t.p)} · C ${Math.round(t.c)} · F ${Math.round(t.f)} g</span><span>${t.kcal <= goal ? `${Math.round(goal - t.kcal)} left` : `${Math.round(t.kcal - goal)} over`}</span></div>
+    </section>`;
+  }
+  // log a meal. src.f = something from your kitchen, src.p = a scanned product (both carry calories per 100 g)
+  function mealSheet(m, isNew, src, scanMiss) {
+    const f = src && src.f, basis = f || (src && src.p) || null, perOk = basis && basis.kcal100 != null;
+    const units = [];
+    if (basis && +basis.servingG > 0) units.push(['serving', `serving (${Math.round(basis.servingG)} ${basis.perMl ? 'ml' : 'g'})`]);
+    if (f && !['g', 'ml'].includes(f.unit)) units.push([f.unit || 'pcs', f.unit || 'pcs']);
+    units.push(basis && basis.perMl ? ['ml', 'ml'] : ['g', 'g']);
+    const u0 = units[0][0], a0 = u0 === 'g' || u0 === 'ml' ? (f && +f.qty > 0 && +f.qty < 100 && ['g', 'ml'].includes(f.unit) ? +f.qty : 100) : 1;
+    const quick = [];
+    if (basis && +basis.servingG > 0) quick.push([1, 'serving', '1 serving'], [2, 'serving', '2 servings']);
+    if (f && +f.qty > 0) quick.push([+f.qty, f.unit || 'pcs', `All of it (${fmtQty(f) || f.qty})`]);
+    if (f && +f.qty > 0 && !['pcs'].includes(f.unit)) quick.push([+(+f.qty / 2).toFixed(2), f.unit, 'Half']);
+    const v = k => (hasNum(m[k]) ? Math.round(m[k] * 10) / 10 : '');
+    openSheet(`
+      <h3>${isNew ? 'Log food' : 'Edit'}</h3>
+      ${scanMiss ? productNote(scanMiss) : ''}
+      ${basis ? `<p class="note" style="margin:-4px 0 12px">${perOk ? nutLine(basis) : 'No calorie info for this yet. Type it in below.'}${f ? ` · ${esc(fmtQty(f) || '')} left` : ''}</p>` : ''}
+      <div class="field"><label for="m-name">What did you eat</label><input id="m-name" class="inp big" name="name" value="${esc(m.name)}" placeholder="e.g. Chicken wrap" autocomplete="off"></div>
+      <div class="field"><span class="lbl">Meal</span><div class="seg" data-seg="meal" role="group" aria-label="Meal">${MEALS.map(([k, n]) => `<button type="button" data-v="${k}" class="${(m.meal || 'snack') === k ? 'on' : ''}">${n.replace('Snacks', 'Snack')}</button>`).join('')}</div></div>
+      ${src ? `<div class="two"><div class="field"><label for="m-amt">How much</label><input id="m-amt" class="inp num" name="amt" inputmode="decimal" value="${a0}" data-recalc></div>
+        <div class="field"><label for="m-unit">Unit</label><select id="m-unit" class="inp" name="unit" data-recalc>${units.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('')}</select></div></div>
+        ${quick.length ? `<div class="minichips" style="margin:-4px 0 12px">${quick.map(([a, u, n]) => `<button type="button" data-act="meal-amt" data-amt="${a}" data-unit="${esc(u)}">${esc(n)}</button>`).join('')}</div>` : ''}` : `<div class="field"><label for="m-amount">Amount <small class="muted">(optional)</small></label><input id="m-amount" class="inp" name="amount" value="${esc(m.amount || '')}" placeholder="e.g. 1 bowl, 2 slices" autocomplete="off"></div>`}
+      <div class="field"><label for="m-kcal">Calories</label><input id="m-kcal" class="inp big num" name="kcal" inputmode="decimal" value="${v('kcal')}" placeholder="kcal"></div>
+      <div class="three"><div class="field"><label for="m-p">Protein g</label><input id="m-p" class="inp num" name="p" inputmode="decimal" value="${v('p')}"></div><div class="field"><label for="m-c">Carbs g</label><input id="m-c" class="inp num" name="c" inputmode="decimal" value="${v('c')}"></div><div class="field"><label for="m-f">Fat g</label><input id="m-f" class="inp num" name="f" inputmode="decimal" value="${v('f')}"></div></div>
+      <div class="field"><label for="m-day">Day</label><input id="m-day" class="inp" type="date" name="day" value="${esc(m.day || today())}" max="${today()}"></div>
+      ${f && isNew ? `<div class="toggle first"><span>Take it out of the kitchen<small>Takes what you ate off ${esc(f.name)}'s stock</small></span><button class="switch on" data-act="sw" id="m-take" role="switch" aria-checked="true" aria-label="Take it out of the kitchen"></button></div>` : ''}
+      <div class="btnrow">${isNew ? '' : '<button class="btn danger" data-act="delete-meal">Delete</button>'}<button class="btn" data-act="close">Cancel</button><button class="btn solid" data-act="save-meal">${isNew ? 'Log it' : 'Save'}</button></div>
+    `, { kind: 'meal', meal: JSON.parse(JSON.stringify(m)), isNew, basis, foodId: f ? f.id : '' });
+    if (src) recalcMeal(); else if (isNew && !m.name) setTimeout(() => $('#sheet [name=name]').focus(), 80);
+  }
+  function recalcMeal() {
+    const st = sheetState, b = st && st.basis, p = $('#sheet .panel-s'); if (!b || !p.querySelector('[name=amt]')) return;
+    const g = gramsOf(parseFloat(p.querySelector('[name=amt]').value), p.querySelector('[name=unit]').value, b);
+    if (g == null || b.kcal100 == null) return;
+    const set = (n, v) => { if (v != null) p.querySelector(`[name=${n}]`).value = n === 'kcal' ? Math.round(v) : Math.round(v * 10) / 10; };
+    set('kcal', b.kcal100 * g / 100); set('p', b.p100 != null ? b.p100 * g / 100 : null); set('c', b.c100 != null ? b.c100 * g / 100 : null); set('f', b.f100 != null ? b.f100 * g / 100 : null);
+  }
+  function saveMeal() {
+    const p = $('#sheet .panel-s'), st = sheetState, m = st.meal;
+    m.name = p.querySelector('[name=name]').value.trim(); if (!m.name) return p.querySelector('[name=name]').focus();
+    m.meal = p.querySelector('[data-seg=meal] .on')?.dataset.v || mealNow();
+    const n = k => { const x = parseFloat(String(p.querySelector(`[name=${k}]`).value).replace(',', '.')); return isNaN(x) ? '' : Math.max(0, x); };
+    m.kcal = n('kcal'); m.p = n('p'); m.c = n('c'); m.f = n('f'); m.day = p.querySelector('[name=day]').value || today();
+    let used = null;
+    if (p.querySelector('[name=amt]')) {
+      const a = parseFloat(p.querySelector('[name=amt]').value), u = p.querySelector('[name=unit]').value;
+      if (a > 0) { m.amount = `${+a.toFixed(2)} ${u === 'serving' ? (a === 1 ? 'serving' : 'servings') : u}`; used = { a, u }; }
+    } else m.amount = p.querySelector('[name=amount]').value.trim();
+    const take = st.isNew && st.foodId && p.querySelector('#m-take')?.classList.contains('on');
+    put('meals', m); closeSheet();
+    if (take && used) {
+      const f = get('food', st.foodId);
+      if (f && hasNum(f.qty)) {
+        let q = null;
+        if (used.u === (f.unit || 'pcs')) q = used.a;
+        else { const g = gramsOf(used.a, used.u, st.basis), one = gramsOf(1, f.unit || 'pcs', f); if (g != null && one) q = g / one; }
+        if (q != null) {
+          const left = Math.round((+f.qty - q) * 100) / 100;
+          if (left <= 0) { finishFood(f, 'used'); return; }
+          put('food', { ...f, qty: left, startQty: f.startQty || f.qty, opened: true });
+          return toast(`Logged ${m.name}${hasNum(m.kcal) ? `, ${Math.round(m.kcal)} kcal` : ''}. ${fmtQty({ ...f, qty: left })} left.`, () => { del('meals', m.id); put('food', f); });
+        }
+      }
+    }
+    if (st.isNew && m.barcode && st.basis) put('products', { ...(product(m.barcode) || {}), id: 'bc' + m.barcode, code: m.barcode, name: m.name, ...nutOf(st.basis), seen: Date.now() });
+    toast(st.isNew ? `Logged ${m.name}${hasNum(m.kcal) ? `, ${Math.round(m.kcal)} kcal` : ''}` : 'Saved', st.isNew ? () => del('meals', m.id) : null);
+    if (st.isNew && tab !== 'meals' && tab !== 'kitchen') { tab = 'meals'; history.replaceState(null, '', '#meals'); window.scrollTo(0, 0); render(); }
+  }
+  function mealPickSheet() {
+    const items = food().sort(sortFood);
+    openSheet(`
+      <h3>From your kitchen</h3>
+      <p class="muted" style="margin:-8px 0 12px">Pick what you ate. Things to use up first are at the top.</p>
+      ${items.map(f => { const st = freshState(f); return `<button class="choice" data-act="meal-from" data-id="${f.id}"><span class="e">${ic(f.kcal100 != null ? 'flame' : 'fridge')}</span><span>${esc(f.name)}<small>${esc(st.label)}${fmtQty(f) ? ` · ${esc(fmtQty(f))} left` : ''}${f.kcal100 != null ? ` · ${Math.round(f.kcal100)} kcal per ${per(f)}` : ''}</small></span></button>`; }).join('')}
+    `, { kind: 'mealpick' });
+  }
+  function goalSheet() {
+    openSheet(`
+      <h3>Daily calorie goal</h3>
+      <div class="field"><label for="g-goal">Calories per day</label><input id="g-goal" class="inp big num" name="goal" inputmode="numeric" value="${kcalGoal()}"></div>
+      <div class="minichips">${[1600, 1800, 2000, 2200, 2500, 2800, 3000].map(v => `<button type="button" data-act="goal-pick" data-id="${v}">${v}</button>`).join('')}</div>
+      <p class="note">Not sure? Food labels are based on 2,000 a day. Active jobs like warehouse work often need more. A doctor or dietitian can give you a number that fits you.</p>
+      <div class="btnrow"><button class="btn" data-act="close">Cancel</button><button class="btn solid" data-act="save-goal">Save</button></div>
+    `, { kind: 'goal' });
+  }
+  // "banana 105", "2 eggs 150 breakfast", "chicken wrap" (uses what you logged for it last time)
+  function quickMeal(q, form) {
+    let t = q, meal = null, kcal = '';
+    const mm = t.match(/\s+(breakfast|lunch|dinner|snacks?)$/i); if (mm) { meal = mm[1].toLowerCase().replace(/s$/, ''); t = t.slice(0, mm.index); }
+    const km = t.match(/\s+(\d+(?:[.,]\d+)?)\s*(k?cals?|calories)?$/i); if (km) { kcal = parseFloat(km[1].replace(',', '.')); t = t.slice(0, km.index); }
+    const name = t.trim().replace(/^./, c => c.toUpperCase()); if (!name) return;
+    const d = curMealDay(), base = { id: uid(), name, meal: meal || (d === today() ? mealNow() : 'snack'), day: d, kcal, p: '', c: '', f: '', amount: '', at: Date.now() };
+    if (kcal === '') {
+      const prev = all('meals').filter(m => m.name.toLowerCase() === name.toLowerCase() && hasNum(m.kcal)).sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+      if (!prev) { form.q.value = ''; return mealSheet(base, true); }
+      Object.assign(base, { kcal: prev.kcal, p: prev.p, c: prev.c, f: prev.f, amount: prev.amount || '' });
+    }
+    put('meals', base); form.q.value = '';
+    toast(`Logged ${name}${hasNum(base.kcal) ? `, ${Math.round(base.kcal)} kcal` : ''}`, () => del('meals', base.id));
+    setTimeout(() => { const i = document.querySelector('[data-form=quick-meal] input'); if (i) i.focus(); }, 0);
+  }
+
+
+  // ---------- Leftovers: cooked food, with Health Canada's safe storage times ----------
+  // https://www.canada.ca/en/health-canada/services/general-food-safety-tips/safe-food-storage.html
+  // fridge days use the low end of each range, to stay on the safe side
+  const LEFTOVER = [
+    ['meat', 'Meat, stew, eggs or veg', 3, 60, '3 to 4 days in the fridge, 2 to 3 months frozen'],
+    ['poultry', 'Chicken or fish', 3, 120, '3 to 4 days in the fridge, 4 to 6 months frozen'],
+    ['soup', 'Soup', 2, 120, '2 to 3 days in the fridge, 4 months frozen'],
+    ['other', 'Rice, pasta, anything else', 2, 60, 'leftovers: eat within 2 to 3 days, or freeze them'],
+  ];
+  const lkind = k => LEFTOVER.find(x => x[0] === k) || LEFTOVER[3];
+  function leftoverSheet(f, isNew) {
+    openSheet(`
+      <h3>${isNew ? 'Leftovers' : 'Edit leftovers'}</h3>
+      <div class="field"><label for="l-name">What is it</label><input id="l-name" class="inp big" name="name" value="${esc(f.name)}" placeholder="e.g. Chili, chicken stir-fry" autocomplete="off"></div>
+      <div class="field"><span class="lbl">What kind</span><div class="seg wrap" data-seg="lkind" role="group" aria-label="What kind">${LEFTOVER.map(([k, n]) => `<button type="button" data-v="${k}" class="${lkind(f.leftover)[0] === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+      <div class="field"><span class="lbl">Where</span><div class="seg" data-seg="place" role="group" aria-label="Where">${[['fridge', 'Fridge'], ['freezer', 'Freezer']].map(([v, n]) => `<button type="button" data-v="${v}" class="${(f.place || 'fridge') === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+      <div class="two"><div class="field"><label for="l-made">Cooked on</label><input id="l-made" class="inp" type="date" name="made" value="${esc(f.bought || today())}" max="${today()}"></div>
+      <div class="field"><label for="l-qty">Portions</label><input id="l-qty" class="inp num" name="qty" inputmode="decimal" value="${f.qty === '' || f.qty == null ? '' : +f.qty}" placeholder="e.g. 3"></div></div>
+      <div class="safe" id="l-safe"></div>
+      <div class="field"><label for="l-spot">Shelf or spot</label><input id="l-spot" class="inp" name="spot" list="lspots" value="${esc(f.spot || '')}" placeholder="e.g. Middle shelf" autocomplete="off"><datalist id="lspots">${ZONES.map(z => `<option value="${esc(z[1])}">`).join('')}</datalist></div>
+      <p class="note">Get it in the fridge once it stops steaming, in a shallow container. Reheat to 74 °C (165 °F), and soups and gravy to a rolling boil. Throw out what's left after reheating. <a href="https://www.canada.ca/en/health-canada/services/general-food-safety-tips/food-safety-tips-leftovers.html" target="_blank" rel="noopener">Health Canada</a></p>
+      <div class="btnrow">${isNew ? '' : '<button class="btn danger" data-act="delete-food">Delete</button>'}<button class="btn" data-act="close">Cancel</button><button class="btn solid" data-act="save-leftover">${isNew ? 'Add' : 'Save'}</button></div>
+    `, { kind: 'leftover', food: JSON.parse(JSON.stringify(f)), isNew });
+    leftoverDate();
+    if (isNew) setTimeout(() => $('#sheet [name=name]').focus(), 80);
+  }
+  function leftoverCalc() {
+    const p = $('#sheet .panel-s'), k = lkind(p.querySelector('[data-seg=lkind] .on')?.dataset.v), place = p.querySelector('[data-seg=place] .on')?.dataset.v || 'fridge';
+    const made = p.querySelector('[name=made]').value || today();
+    return { k, place, made, expires: addDays(made, place === 'freezer' ? k[3] : k[2]) };
+  }
+  function leftoverDate() {
+    const el = $('#l-safe'); if (!el) return;
+    const { k, place, expires } = leftoverCalc(), n = diffDays(today(), expires);
+    el.className = 'safe' + (n < 0 ? ' bad' : n <= 1 ? ' warn' : '');
+    el.innerHTML = `<b>${n < 0 ? 'Past its safe date' : `Eat by ${esc(dayLabel(expires))}`}</b><span>${esc(k[1])}: ${esc(k[4])}.${place === 'fridge' ? ' Meadow uses the shorter time.' : ' Frozen leftovers stay safe longer but lose quality.'}</span>`;
+  }
+  function saveLeftover() {
+    const p = $('#sheet .panel-s'), f = sheetState.food;
+    f.name = p.querySelector('[name=name]').value.trim(); if (!f.name) return p.querySelector('[name=name]').focus();
+    const { k, place, made, expires } = leftoverCalc();
+    const q = parseFloat(p.querySelector('[name=qty]').value);
+    Object.assign(f, { leftover: k[0], place, bought: made, expires, unit: 'portions', qty: isNaN(q) ? '' : Math.max(0, q), spot: p.querySelector('[name=spot]').value.trim(), opened: true });
+    if (sheetState.isNew || !(+f.startQty >= +f.qty)) f.startQty = f.qty;
+    const wasNew = sheetState.isNew; put('food', f); closeSheet();
+    if (wasNew && tab !== 'kitchen') { tab = 'kitchen'; history.replaceState(null, '', '#kitchen'); window.scrollTo(0, 0); render(); }
+    toast(wasNew ? `Added ${f.name}, eat by ${dayLabel(f.expires)}` : 'Saved');
+  }
+
+  // ---------- Fridge map (PC): a top-freezer fridge with its doors swung open ----------
+  // zone id, label (saved as the item's spot), place
+  const ZONES = [
+    ['fz-shelf', 'Freezer shelf', 'freezer'], ['fz-door', 'Freezer door', 'freezer'],
+    ['top', 'Top shelf', 'fridge'], ['mid', 'Middle shelf', 'fridge'], ['bot', 'Bottom shelf', 'fridge'],
+    ['crisp-l', 'Crisper left', 'fridge'], ['crisp-r', 'Crisper right', 'fridge'],
+    ['door-top', 'Door top', 'fridge'], ['door-mid', 'Door middle', 'fridge'], ['door-bot', 'Door bottom', 'fridge'],
+  ];
+  // which zone an item sits in (older spots like "Door" or "Crisper drawer" still land somewhere sensible)
+  function zoneOf(f) {
+    if (f.place === 'pantry') return null;
+    const sp = String(f.spot || '').toLowerCase().trim();
+    const exact = ZONES.find(z => z[1].toLowerCase() === sp && z[2] === f.place); if (exact) return exact[0];
+    if (!sp) return null;
+    if (f.place === 'freezer') return /door/.test(sp) ? 'fz-door' : 'fz-shelf';
+    if (/door/.test(sp)) return /top|upper|high/.test(sp) ? 'door-top' : /bot|low/.test(sp) ? 'door-bot' : 'door-mid';
+    if (/crisp|drawer|veg/.test(sp)) return /right/.test(sp) ? 'crisp-r' : 'crisp-l';
+    if (/top|upper/.test(sp)) return 'top';
+    if (/bot|low/.test(sp)) return 'bot';
+    if (/mid/.test(sp)) return 'mid';
+    return null;
+  }
+  function fridgeMap(items) {
+    const cold = items.filter(f => f.place !== 'pantry'), by = {}, loose = [];
+    for (const f of cold) { const z = zoneOf(f); if (z) (by[z] = by[z] || []).push(f); else loose.push(f); }
+    const chip = f => { const st = freshState(f); return `<button class="fchip ${st.cls}" draggable="true" data-food="${f.id}" data-act="edit-food" data-id="${f.id}" title="${esc(f.name)} · ${esc(st.label)}${fmtQty(f) ? ' · ' + esc(fmtQty(f)) + ' left' : ''}"><b>${esc(f.name)}</b><small>${esc(st.label)}</small></button>`; };
+    const zone = (id, cls = '') => { const z = ZONES.find(x => x[0] === id), xs = (by[id] || []).sort(sortFood); return `<div class="fzone ${cls}" data-zone="${id}"><span class="zl">${esc(z[1])}${xs.length ? ` <i>${xs.length}</i>` : ''}</span><div class="zc">${xs.map(chip).join('')}</div></div>`; };
+    const urgent = cold.filter(f => { const n = daysLeft(f); return n != null && n <= 3; }).length;
+    return `<section class="panel fmap-panel">${panelHead('fridge', 'Fridge map', `<span class="count">${cold.length - loose.length} placed${urgent ? ` · ${urgent} to use soon` : ''}</span>`, 'accent')}
+      <div class="fmap-wrap">
+        <div class="fmap" aria-label="Your fridge. Drag food onto a shelf to move it.">
+          <div class="fbody">
+            <div class="fsec freezer"><div class="fcap">Freezer</div>${zone('fz-shelf', 'tall')}</div>
+            <div class="fsec fridge"><div class="fcap">Fridge</div>${zone('top')}${zone('mid')}${zone('bot')}<div class="crisp">${zone('crisp-l', 'drawer')}${zone('crisp-r', 'drawer')}</div></div>
+          </div>
+          <div class="fdoors">
+            <div class="fdoor freezer">${zone('fz-door', 'bin')}</div>
+            <div class="fdoor fridge">${zone('door-top', 'bin')}${zone('door-mid', 'bin')}${zone('door-bot', 'bin')}</div>
+          </div>
+        </div>
+        <div class="floose fzone" data-zone="">
+          <div class="kicker">Not placed yet</div>
+          <div class="zc">${loose.sort(sortFood).map(chip).join('') || '<span class="muted" style="font-size:13px">Everything has a spot.</span>'}</div>
+          <div class="legend" style="margin-top:14px"><span><i class="dotc" style="background:var(--bad)"></i>Use now</span><span><i class="dotc" style="background:var(--warn)"></i>1 to 3 days</span><span><i class="dotc" style="background:var(--accent)"></i>This week</span><span><i class="dotc" style="background:var(--good)"></i>Fine</span></div>
+          <div class="note">Drag food onto a shelf, drawer or door bin to say where it is. Tap it to edit.</div>
+        </div>
+      </div>
+    </section>`;
+  }
+  function moveToZone(id, zid) {
+    const f = get('food', id); if (!f) return;
+    if (!zid) { if (!f.spot) return; put('food', { ...f, spot: '' }); return toast(`${f.name}: no spot`, () => put('food', f)); }
+    const z = ZONES.find(x => x[0] === zid); if (!z || (f.spot === z[1] && f.place === z[2])) return;
+    put('food', { ...f, spot: z[1], place: z[2] });
+    toast(`Moved ${f.name} to ${z[1].toLowerCase()}`, () => put('food', f));
+  }
+  document.addEventListener('dragstart', ev => { const c = ev.target.closest && ev.target.closest('.fchip'); if (!c) return; ev.dataTransfer.setData('text/meadow-food', c.dataset.food); ev.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging'); });
+  document.addEventListener('dragend', ev => { document.querySelectorAll('.fchip.dragging, .fzone.over').forEach(e => e.classList.remove('dragging', 'over')); });
+  document.addEventListener('dragover', ev => { const z = ev.target.closest && ev.target.closest('.fzone'); if (!z || !ev.dataTransfer.types.includes('text/meadow-food')) return; ev.preventDefault(); document.querySelectorAll('.fzone.over').forEach(e => e !== z && e.classList.remove('over')); z.classList.add('over'); });
+  document.addEventListener('drop', ev => { const z = ev.target.closest && ev.target.closest('.fzone'); if (!z) return; const id = ev.dataTransfer.getData('text/meadow-food'); if (!id) return; ev.preventDefault(); z.classList.remove('over'); moveToZone(id, z.dataset.zone); });
 
   // ---------- Game nights ----------
   function viewGames() {
@@ -1190,6 +1651,7 @@
       ['money', 'wallet', 'pay', 'Money', m ? `${fmtMoney(m.safeToSpend, m.currency)} safe to spend` : 'From Money Quest'],
       ['debts', 'receipt', 'bill', 'Debts', openDebts().length ? `${fmtMoney(Math.round(openDebts().reduce((a, d) => a + +d.balance, 0)), cur())} owed · ${openDebts().length} debt${openDebts().length === 1 ? '' : 's'}` : 'Track debts and plan the payoff'],
       ['kitchen', 'fridge', 'accent', 'Kitchen', food().length ? `${food().length} items${useSoon().length ? ` · ${useSoon().length} to use soon` : ''}` : 'Fridge, expiry dates and recipes'],
+      ['meals', 'flame', 'bill', 'Meals', dayTotals(t).n ? `${Math.round(dayTotals(t).kcal)} of ${kcalGoal()} kcal today` : 'Calories and what you ate'],
       ['games', 'dice', 'game', 'Game nights', nextG ? `Next: ${nextG.name}, ${dayLabel(nextG.next.date)}` : 'From Dice and Luck'],
       ['connections', 'link', 'accent', 'Connections', `${conn} app${conn === 1 ? '' : 's'} connected · ${feeds().length} calendar${feeds().length === 1 ? '' : 's'}`],
       ['settings', 'gear', '', 'Settings', 'Appearance, areas, backup'],
@@ -1200,13 +1662,14 @@
   // ---------- sheets (editors) ----------
   let sheetState = null, lastFocus = null;
   function openSheet(html, state) {
+    if (window.MeadowScan) MeadowScan.stop();
     sheetState = state || {};
     lastFocus = document.activeElement;
     $('#sheet .panel-s').innerHTML = `<div class="grab" aria-hidden="true"></div>${html}`;
     $('#sheet').hidden = false;
     document.body.style.overflow = 'hidden';
   }
-  function closeSheet() { $('#sheet').hidden = true; sheetState = null; document.body.style.overflow = ''; if (lastFocus && lastFocus.focus) try { lastFocus.focus(); } catch {} }
+  function closeSheet() { if (window.MeadowScan) MeadowScan.stop(); $('#sheet').hidden = true; sheetState = null; document.body.style.overflow = ''; if (lastFocus && lastFocus.focus) try { lastFocus.focus(); } catch {} }
 
   function taskSheet(t, isNew) {
     const ls = lists();
@@ -1372,21 +1835,30 @@
     `, { kind: 'pay', debt: d.id });
     setTimeout(() => $('#sheet [name=amount]').select(), 80);
   }
-  function foodSheet(f, isNew) {
+  function foodSheet(f, isNew, scan) {
     const chips = [[3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month'], [90, '3 months']];
+    const twins = f.barcode ? sameCode(f.barcode).filter(x => x.id !== f.id).sort(sortFood) : [];
+    const spots = [...new Set([...ZONES.map(z => z[1]), 'Pantry shelf', ...food().map(x => x.spot).filter(Boolean)])].slice(0, 16);
     openSheet(`
-      <h3>${isNew ? 'Add food' : 'Edit food'}</h3>
+      <h3>${isNew ? (scan ? 'Scanned in' : 'Add food') : 'Edit food'}</h3>
+      ${scan ? productNote(scan) : ''}
+      ${twins.length ? `<p class="note" style="margin:-4px 0 12px">You already have ${twins.length} of these. The first one expires ${esc(dayLabel(twins[0].expires).toLowerCase())}, so use that one first.</p>` : ''}
       <div class="field"><label for="f-name">What is it</label><input id="f-name" class="inp big" name="name" value="${esc(f.name)}" placeholder="e.g. Milk, chicken thighs, spinach" autocomplete="off"></div>
       <div class="field"><span class="lbl">Where</span><div class="seg" data-seg="place" role="group" aria-label="Where">${PLACES.map(([v, n]) => `<button type="button" data-v="${v}" class="${(f.place || 'fridge') === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       <div class="two"><div class="field"><label for="f-qty">How much is left</label><input id="f-qty" class="inp num" name="qty" inputmode="decimal" value="${f.qty === '' || f.qty == null ? '' : +f.qty}" placeholder="e.g. 2"></div>
       <div class="field"><label for="f-unit">Unit</label><select id="f-unit" class="inp" name="unit">${UNITS.map(u => `<option ${u === (f.unit || 'pcs') ? 'selected' : ''}>${u}</option>`).join('')}</select></div></div>
-      <div class="field"><label for="f-exp">Expires</label><input id="f-exp" class="inp" type="date" name="expires" value="${esc(f.expires || '')}">
+      <div class="field"><label for="f-exp">Expires ${scan ? '<small class="muted">(check the date on the package)</small>' : ''}</label><input id="f-exp" class="inp" type="date" name="expires" value="${esc(f.expires || '')}">
         <div class="minichips">${chips.map(([d, n]) => `<button type="button" data-act="exp-in" data-id="${d}">${n}</button>`).join('')}<button type="button" data-act="exp-guess">Guess for me</button></div></div>
+      <div class="two"><div class="field"><label for="f-bought">Received</label><input id="f-bought" class="inp" type="date" name="bought" value="${esc(f.bought || '')}"></div>
+      <div class="field"><label for="f-spot">Shelf or spot</label><input id="f-spot" class="inp" name="spot" list="spots" value="${esc(f.spot || '')}" placeholder="e.g. Door" autocomplete="off"><datalist id="spots">${spots.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div></div>
       <div class="toggle first"><span>Opened<small>Opened things usually go off sooner</small></span><button class="switch ${f.opened ? 'on' : ''}" data-act="sw" id="f-opened" role="switch" aria-checked="${!!f.opened}" aria-label="Opened"></button></div>
+      <div class="toggle"><span>Keep in stock<small>When it runs out or gets tossed, “Buy ${esc(f.name || 'it')}” goes on your tasks</small></span><button class="switch ${f.restock ? 'on' : ''}" data-act="sw" id="f-restock" role="switch" aria-checked="${!!f.restock}" aria-label="Keep in stock"></button></div>
+      ${f.kcal100 != null && !scan ? `<p class="note">${nutLine(f)}</p>` : ''}
       <div class="field" style="margin-top:12px"><label for="f-notes">Notes</label><input id="f-notes" class="inp" name="notes" value="${esc(f.notes || '')}" autocomplete="off"></div>
-      <div class="btnrow">${isNew ? '' : '<button class="btn danger" data-act="delete-food">Delete</button>'}<button class="btn" data-act="close">Cancel</button><button class="btn solid" data-act="save-food">${isNew ? 'Add' : 'Save'}</button></div>
+      ${f.barcode ? `<p class="note">Barcode <span class="num">${esc(f.barcode)}</span></p>` : ''}
+      <div class="btnrow">${isNew ? '' : '<button class="btn danger" data-act="delete-food">Delete</button>'}<button class="btn" data-act="close">Cancel</button>${scan ? '<button class="btn" data-act="save-food-next">Add, scan next</button>' : ''}<button class="btn solid" data-act="save-food">${isNew ? 'Add' : 'Save'}</button></div>
     `, { kind: 'food', food: JSON.parse(JSON.stringify(f)), isNew });
-    if (isNew) setTimeout(() => $('#sheet [name=name]').focus(), 80);
+    if (isNew && !f.name) setTimeout(() => $('#sheet [name=name]').focus(), 80);
   }
   function useSheet(f) {
     const q = +f.qty || 0;
@@ -1396,7 +1868,7 @@
       <div class="field"><span class="lbl">How much is left now</span><div class="minichips">${[[.75, '¾ left'], [.5, 'Half'], [.25, '¼ left']].map(([x, n]) => `<button type="button" data-act="left-frac" data-id="${x}">${n}</button>`).join('')}</div></div>
       <div class="two"><div class="field"><label for="u-qty">Amount left</label><input id="u-qty" class="inp big num" name="qty" inputmode="decimal" value="${q ? Math.max(0, q - (q >= 2 ? 1 : q / 2)) : ''}"></div>
       <div class="field"><label>Unit</label><div class="inp" style="display:flex;align-items:center;background:var(--surface-2)">${esc(f.unit || 'pcs')}</div></div></div>
-      <div class="btnrow"><button class="btn" data-act="close">Cancel</button><button class="btn solid" data-act="save-use">Save</button></div>
+      <div class="btnrow"><button class="btn" data-act="meal-from" data-id="${f.id}">${ic('flame', 's')}Log as a meal</button><button class="btn" data-act="close">Cancel</button><button class="btn solid" data-act="save-use">Save</button></div>
     `, { kind: 'use', food: f.id, base: +f.startQty || q });
   }
   function recipeSheet(id) {
@@ -1427,7 +1899,8 @@
   function finishFood(f, outcome) {
     const before = JSON.parse(JSON.stringify(f)), rec = { id: uid(), foodId: f.id, name: f.name, outcome, day: today(), at: Date.now(), expires: f.expires || '' };
     put('food', { ...f, gone: outcome, goneAt: Date.now() }); put('foodlog', rec);
-    const msg = outcome === 'used' ? `Finished ${f.name}.` : `Tossed ${f.name}.`;
+    let msg = outcome === 'used' ? `Finished ${f.name}.` : `Tossed ${f.name}.`;
+    if (f.restock && restock(f)) { msg += ' Added to your shopping tasks.'; return toast(msg, () => { put('food', before); del('foodlog', rec.id); }); }
     toast(msg, () => { put('food', before); del('foodlog', rec.id); }, [['Buy again', () => { addTask({ title: `Buy ${f.name}`, list: 'inbox' }); toast(`Added “Buy ${f.name}” to your tasks`); }]]);
   }
   function addSheet() {
@@ -1437,6 +1910,9 @@
       <button class="choice" data-act="new-event"><span class="e">${ic('cal')}</span><span>New event<small>Something happening at a set time</small></span></button>
       <button class="choice" data-act="new-project"><span class="e">${ic('folder')}</span><span>New project<small>A bigger job with several steps, like a house project</small></span></button>
       <button class="choice" data-act="new-food"><span class="e">${ic('fridge')}</span><span>Add food<small>Something in the fridge, freezer or pantry, with its expiry date</small></span></button>
+      <button class="choice" data-act="scan" data-id="kitchen"><span class="e">${ic('scan')}</span><span>Scan food in<small>Read the barcode with your camera and fill in the details</small></span></button>
+      <button class="choice" data-act="new-leftover"><span class="e">${ic('flame')}</span><span>Leftovers<small>Cooked food going in the fridge or freezer, with a safe eat-by date</small></span></button>
+      <button class="choice" data-act="new-meal"><span class="e">${ic('flame')}</span><span>Log a meal<small>What you ate and its calories</small></span></button>
       <button class="choice" data-act="new-debt"><span class="e">${ic('receipt')}</span><span>New debt<small>A card, loan or money you owe, with a payoff plan</small></span></button>
     `);
   }
@@ -1612,19 +2088,22 @@
         calsDirty = true; put('apps', a); closeSheet(); toast(`Connected ${a.name}`); return;
       }
       case 'new-food': return foodSheet({ id: uid(), name: '', place: foodFilter === 'freezer' || foodFilter === 'pantry' ? foodFilter : 'fridge', qty: '', unit: 'pcs', expires: '', opened: false, notes: '', created: Date.now() }, true);
-      case 'edit-food': { const f = get('food', id); if (f) foodSheet(f, false); return; }
+      case 'edit-food': { const f = get('food', id); if (f) (f.leftover ? leftoverSheet(f, false) : foodSheet(f, false)); return; }
       case 'sw': el.classList.toggle('on'); el.setAttribute('aria-checked', el.classList.contains('on')); return;
       case 'exp-in': $('#sheet [name=expires]').value = addDays(today(), +id); return;
       case 'exp-guess': { const p = $('#sheet .panel-s'), n = p.querySelector('[name=name]').value.trim(); if (!n) return p.querySelector('[name=name]').focus(); const pl = p.querySelector('[data-seg=place] .on')?.dataset.v || 'fridge'; let d = guessDays(n, pl); if (p.querySelector('#f-opened').classList.contains('on') && pl === 'fridge') d = Math.min(d, 5); p.querySelector('[name=expires]').value = addDays(today(), d); return; }
-      case 'save-food': {
+      case 'save-food-next': case 'save-food': {
         const p = $('#sheet .panel-s'), f = sheetState.food;
         f.name = p.querySelector('[name=name]').value.trim(); if (!f.name) return p.querySelector('[name=name]').focus();
         f.place = p.querySelector('[data-seg=place] .on')?.dataset.v || 'fridge';
         const q = parseFloat(p.querySelector('[name=qty]').value); f.qty = isNaN(q) ? '' : Math.max(0, q); f.unit = p.querySelector('[name=unit]').value;
         if (sheetState.isNew || !(+f.startQty >= +f.qty)) f.startQty = f.qty;
         f.opened = p.querySelector('#f-opened').classList.contains('on'); f.notes = p.querySelector('[name=notes]').value.trim();
-        f.expires = p.querySelector('[name=expires]').value || addDays(today(), guessDays(f.name, f.place));
-        const wasNew = sheetState.isNew; put('food', f); closeSheet();
+        f.restock = p.querySelector('#f-restock').classList.contains('on'); f.spot = p.querySelector('[name=spot]').value.trim(); f.bought = p.querySelector('[name=bought]').value || '';
+        f.expires = p.querySelector('[name=expires]').value || addDays(f.bought || today(), guessDays(f.name, f.place));
+        const wasNew = sheetState.isNew; put('food', f); if (f.barcode) rememberProduct(f);
+        if (act === 'save-food-next') { toast(`Added ${f.name}`); return scanSheet('kitchen'); }
+        closeSheet();
         if (wasNew && tab !== 'kitchen') { tab = 'kitchen'; history.replaceState(null, '', '#kitchen'); window.scrollTo(0, 0); render(); }
         toast(wasNew ? `Added ${f.name}, good until ${dayLabel(f.expires).toLowerCase()}` : 'Saved'); return;
       }
@@ -1641,6 +2120,43 @@
       case 'toss-food': { const f = get('food', id); if (f) finishFood(f, 'wasted'); return; }
       case 'food-filter': foodFilter = id; if (tab !== 'kitchen') { tab = 'kitchen'; history.replaceState(null, '', '#kitchen'); } return render();
       case 'open-recipe': return recipeSheet(id);
+      case 'scan': return scanSheet(id || 'kitchen');
+      case 'new-leftover': return leftoverSheet({ id: uid(), name: '', leftover: 'meat', place: 'fridge', qty: '', unit: 'portions', bought: today(), expires: '', opened: true, notes: '', created: Date.now() }, true);
+      case 'save-leftover': return saveLeftover();
+      case 'scan-skip': return foodSheet({ id: uid(), name: '', place: 'fridge', qty: '', unit: 'pcs', expires: '', bought: today(), opened: false, notes: '', created: Date.now() }, true);
+      case 'stock-count': return countSheet();
+      case 'cnt-gone': { const on = el.getAttribute('aria-pressed') !== 'true'; el.setAttribute('aria-pressed', on); el.closest('.cnt').classList.toggle('gone', on); return; }
+      case 'cnt-same': { const r = el.closest('.cnt'); r.classList.add('ok'); return; }
+      case 'save-count': return saveCount();
+      case 'idea-for': ideaFor = id; return render();
+      case 'open-idea': return ideaSheet(id);
+      case 'shop-idea': {
+        const j = sheetState && sheetState.idea; if (!j) return closeSheet();
+        const miss = j.ingredients.filter(x => !haveIng(food(), x.name)).map(x => x.name);
+        miss.forEach(k => addTask({ title: `Buy ${k.toLowerCase()}`, list: 'inbox' })); closeSheet();
+        toast(miss.length ? `Added ${miss.length} item${miss.length === 1 ? '' : 's'} to your tasks` : 'You have everything'); return;
+      }
+      case 'save-idea': {
+        const j = sheetState && sheetState.idea; if (!j) return closeSheet();
+        put('recipes', { id: uid(), name: j.name, mins: 0, ingredients: j.ingredients.map(x => x.name.toLowerCase()), steps: j.steps.slice(0, 3000), source: j.source || j.youtube || '', created: Date.now() });
+        closeSheet(); toast(`Saved ${j.name} to your recipes`); return;
+      }
+      case 'new-meal': return mealSheet({ id: uid(), name: '', meal: MEALS.some(x => x[0] === id) ? id : mealNow(), day: curMealDay(), kcal: '', p: '', c: '', f: '', amount: '', at: Date.now() }, true);
+      case 'edit-meal': { const m = get('meals', id); if (m) mealSheet(m, false); return; }
+      case 'meal-pick': return mealPickSheet();
+      case 'meal-from': { const f = get('food', id); if (!f) return; return mealSheet({ id: uid(), name: f.name, meal: mealNow(), day: curMealDay(), kcal: '', p: '', c: '', f: '', amount: '', foodId: f.id, at: Date.now() }, true, { f }); }
+      case 'save-meal': return saveMeal();
+      case 'delete-meal': { const m = sheetState.meal; del('meals', m.id); closeSheet(); toast(`Removed ${m.name}`, () => put('meals', m)); return; }
+      case 'meal-amt': { $('#sheet [name=amt]').value = el.dataset.amt; $('#sheet [name=unit]').value = el.dataset.unit; return recalcMeal(); }
+      case 'relog': {
+        const m = get('meals', id); if (!m) return;
+        const d = curMealDay(), copy = { ...m, id: uid(), day: d, meal: d === today() ? mealNow() : m.meal, at: Date.now(), foodId: '' }; delete copy._rev;
+        put('meals', copy); toast(`Logged ${m.name}${m.kcal ? `, ${Math.round(m.kcal)} kcal` : ''}`, () => del('meals', copy.id)); return;
+      }
+      case 'meal-day': mealDay = +id === 0 ? null : addDays(curMealDay(), +id); if (mealDay && mealDay >= today()) mealDay = null; return render();
+      case 'kcal-goal': return goalSheet();
+      case 'goal-pick': $('#sheet [name=goal]').value = id; return;
+      case 'save-goal': { const v = Math.round(parseFloat($('#sheet [name=goal]').value)); if (!(v >= 800 && v <= 6000)) { toast('Pick a number between 800 and 6000'); return $('#sheet [name=goal]').focus(); } setSetting('kcalGoal', v); closeSheet(); toast(`Daily goal: ${v} kcal`); return; }
       case 'new-recipe': return myRecipeSheet();
       case 'save-recipe': {
         const p = $('#sheet .panel-s'), name = p.querySelector('[name=name]').value.trim(); if (!name) return p.querySelector('[name=name]').focus();
@@ -1683,6 +2199,12 @@
     const f = ev.target.closest('[data-form]'); if (!f) return;
     ev.preventDefault();
     const q = f.q.value.trim(); if (!q) return;
+    if (f.dataset.form === 'scan-code') {
+      const code = q.replace(/\D/g, '');
+      if (code.length < 6 || !MeadowScan.validCode(code)) { toast('That number doesn\'t look right. It\'s the digits under the barcode.'); return; }
+      return gotCode(MeadowScan.normal(code));
+    }
+    if (f.dataset.form === 'quick-meal') return quickMeal(q, f);
     if (f.dataset.form === 'quick-food') {
       let t = q.replace(/\s+(exp|expires|by|until)$/i, ''); const pq = parseQuick(t); t = pq.title.replace(/\s+(exp|expires|by|until)$/i, '');
       let qty = '', unit = 'pcs';
@@ -1712,6 +2234,16 @@
     }
   });
   document.addEventListener('change', ev => { const k = ev.target.dataset?.set; if (k) setSetting(k, ev.target.value.trim()); });
+  document.addEventListener('input', ev => { if (sheetState && sheetState.kind === 'meal' && ev.target.matches('[data-recalc]')) recalcMeal(); if (sheetState && sheetState.kind === 'leftover') leftoverDate(); });
+  document.addEventListener('click', ev => { if (sheetState && sheetState.kind === 'leftover' && ev.target.closest('[data-seg] button')) setTimeout(leftoverDate, 0); });
+  document.addEventListener('change', ev => {
+    if (sheetState && sheetState.kind === 'meal' && ev.target.matches('[data-recalc]')) recalcMeal();
+    if (ev.target.id === 'scanfile' && ev.target.files && ev.target.files[0]) {
+      const msg = $('#scanmsg'); if (msg) msg.textContent = 'Reading the photo…';
+      MeadowScan.fromFile(ev.target.files[0]).then(code => { if (code) gotCode(code); else if ($('#scanmsg')) $('#scanmsg').textContent = 'No barcode found in that photo. Try closer and straight on, or type the number.'; })
+        .catch(() => { if ($('#scanmsg')) $('#scanmsg').textContent = 'Couldn\'t read that photo. Type the number instead.'; });
+    }
+  });
   document.addEventListener('change', ev => { if (ev.target.name === 'repeat' && $('#untilf')) $('#untilf').hidden = !ev.target.value; });
 
   // keep things fresh: sync every 20 s, other apps every 2 min, redraw when the hour or day changes

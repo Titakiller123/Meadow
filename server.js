@@ -13,7 +13,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'life.json');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const COLLECTIONS = ['tasks', 'events', 'lists', 'done', 'settings', 'feeds', 'apps', 'projects', 'debts', 'food', 'foodlog', 'recipes'];
+const COLLECTIONS = ['tasks', 'events', 'lists', 'done', 'settings', 'feeds', 'apps', 'projects', 'debts', 'food', 'foodlog', 'recipes', 'products', 'meals'];
 const KEEP_BACKUPS = 30;
 const TOMBSTONE_DAYS = 60;
 
@@ -188,16 +188,16 @@ const CAL_FILE = path.join(DATA_DIR, 'calendars.json');
 let calCache = {};
 try { calCache = readJson(CAL_FILE); } catch {}
 
-function fetchText(url, hops = 0) {
+function fetchText(url, hops = 0, headers = { 'User-Agent': 'Meadow/3 (calendar reader)', Accept: 'text/calendar, */*' }) {
   return new Promise(resolve => {
     let u;
     try { u = new URL(url.trim().replace(/^webcals?:\/\//i, 'https://')); } catch { return resolve({ error: 'bad-link' }); }
     if (!/^https?:$/.test(u.protocol)) return resolve({ error: 'bad-link' });
     const mod = u.protocol === 'https:' ? https : http;
-    const req = mod.get(u, { timeout: 15000, headers: { 'User-Agent': 'Meadow/3 (calendar reader)', Accept: 'text/calendar, */*' } }, res => {
+    const req = mod.get(u, { timeout: 15000, headers }, res => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && hops < 5) {
         res.resume();
-        return resolve(fetchText(new URL(res.headers.location, u).href, hops + 1));
+        return resolve(fetchText(new URL(res.headers.location, u).href, hops + 1, headers));
       }
       if (res.statusCode !== 200) { res.resume(); return resolve({ error: res.statusCode === 404 || res.statusCode === 403 ? 'not-found' : 'HTTP ' + res.statusCode }); }
       const chunks = []; let size = 0;
@@ -434,6 +434,99 @@ async function calendars(force) {
 }
 
 // ---------- http ----------
+// ---------- food lookups (your PC asks the internet, your phone asks your PC) ----------
+// Barcodes: Open Food Facts (free, open product database). Recipe ideas: TheMealDB (free recipe site).
+// Answers are kept in data/foodweb.json, so a product you scanned once works offline after that.
+const FOODWEB_FILE = path.join(DATA_DIR, 'foodweb.json');
+let foodWeb = { codes: {}, ideas: {}, meals: {} };
+try { foodWeb = Object.assign(foodWeb, readJson(FOODWEB_FILE)); } catch {}
+let foodWebTimer = null;
+const saveFoodWeb = () => { clearTimeout(foodWebTimer); foodWebTimer = setTimeout(() => { try { writeJson(FOODWEB_FILE, foodWeb); } catch {} }, 500); };
+const WEB_HEADERS = { 'User-Agent': 'Meadow/1 (personal food tracker)', Accept: 'application/json' };
+async function webJson(url) {
+  const r = await fetchText(url, 0, WEB_HEADERS);
+  if (r.error) return r;
+  try { return { data: JSON.parse(r.text) }; } catch { return { error: 'bad-reply' }; }
+}
+const num1 = v => { const n = parseFloat(v); return Number.isFinite(n) && n >= 0 ? Math.round(n * 10) / 10 : null; };
+const clip = (s, n = 80) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+// turns an Open Food Facts product into the few things Meadow needs
+function offProduct(code, p) {
+  const n = p.nutriments || {};
+  let kcal = num1(n['energy-kcal_100g']);
+  if (kcal == null && num1(n.energy_100g) != null) kcal = Math.round(n.energy_100g / 4.184); // kJ to kcal
+  const qs = String(p.quantity || '');
+  let size = null, unit = null;
+  const m = qs.match(/(\d+(?:[.,]\d+)?)\s*(kg|g|mg|cl|ml|l|oz|lb)\b/i);
+  if (m) {
+    let v = parseFloat(m[1].replace(',', '.')), u = m[2].toLowerCase();
+    if (u === 'cl') { v *= 10; u = 'ml'; } else if (u === 'oz') { v *= 28.35; u = 'g'; } else if (u === 'lb') { v *= 453.6; u = 'g'; } else if (u === 'mg') { v /= 1000; u = 'g'; }
+    size = Math.round(v * 100) / 100; unit = u === 'l' ? 'L' : u;
+  }
+  const multi = qs.match(/(\d+)\s*[x×]\s*\d/i);
+  const cats = (p.categories_tags || []).join(' ');
+  const place = /frozen|ice-cream|surgel/.test(cats) ? 'freezer'
+    : /dairies|dairy|cheese|yogurt|milk|meats|poultry|fish|seafood|fresh|eggs|deli|refrigerated|hummus|tofu/.test(cats) ? 'fridge'
+    : /snacks|beverages|canned|cereals|pasta|rice|biscuits|sweets|condiments|sauces|spreads|oils|flours|coffee|tea|legumes|confectioner/.test(cats) ? 'pantry' : '';
+  return {
+    found: true, code, name: clip(p.product_name || p.generic_name || p.product_name_en, 70), brand: clip(String(p.brands || '').split(',')[0], 40),
+    quantity: clip(qs, 30), size, unit, count: multi ? +multi[1] : null, place,
+    kcal100: kcal, p100: num1(n.proteins_100g), c100: num1(n.carbohydrates_100g), f100: num1(n.fat_100g), sugar100: num1(n.sugars_100g),
+    servingG: num1(p.serving_quantity), serving: clip(p.serving_size, 30), perMl: /ml|l\b/i.test(unit || '') || p.nutrition_data_per === '100ml',
+    grade: /^[a-e]$/.test(p.nutriscore_grade || '') ? p.nutriscore_grade : '', image: /^https:\/\//.test(p.image_front_small_url || '') ? p.image_front_small_url : '',
+  };
+}
+async function barcode(code) {
+  if (!/^\d{6,14}$/.test(code)) return { error: 'bad-code' };
+  const have = foodWeb.codes[code];
+  if (have && (have.found || Date.now() - have.at < 864e5)) return have; // "not found" is asked again the next day
+  const fields = 'product_name,product_name_en,generic_name,brands,quantity,serving_size,serving_quantity,nutriments,nutrition_data_per,categories_tags,nutriscore_grade,image_front_small_url';
+  const r = await webJson(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${fields}`);
+  if (r.error && r.error !== 'not-found') return have || { error: r.error };
+  const p = r.data && r.data.status === 1 && r.data.product;
+  const out = p && (p.product_name || p.generic_name || p.product_name_en) ? offProduct(code, p) : { found: false, code };
+  out.at = Date.now();
+  foodWeb.codes[code] = out; saveFoodWeb();
+  return out;
+}
+
+// recipe ideas for one ingredient ("chicken thighs" -> chicken recipes)
+const MEALDB = 'https://www.themealdb.com/api/json/v1/1/';
+async function ideas(ing) {
+  const key = clip(ing, 40).toLowerCase().replace(/[^a-z\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!key) return { error: 'bad-name' };
+  const have = foodWeb.ideas[key];
+  if (have && Date.now() - have.at < 7 * 864e5) return have;
+  const words = key.split(' ').filter(w => w.length > 2);
+  const tries = [...new Set([key, words.slice(-2).join(' '), words[words.length - 1], words[0], words[0] && words[0].replace(/s$/, ''), words[words.length - 1] && words[words.length - 1].replace(/e?s$/, '')].filter(Boolean))];
+  let list = null, used = null, offline = false;
+  for (const t of tries) {
+    const r = await webJson(MEALDB + 'filter.php?i=' + encodeURIComponent(t.replace(/ /g, '_')));
+    if (r.error) { offline = true; break; }
+    if (r.data && Array.isArray(r.data.meals) && r.data.meals.length) { list = r.data.meals; used = t; break; }
+  }
+  if (offline) return have || { error: 'offline' };
+  const out = { at: Date.now(), ingredient: used, meals: (list || []).slice(0, 24).map(m => ({ id: String(m.idMeal), name: clip(m.strMeal, 80), thumb: /^https:\/\//.test(m.strMealThumb || '') ? m.strMealThumb : '' })) };
+  foodWeb.ideas[key] = out; saveFoodWeb();
+  return out;
+}
+async function idea(id) {
+  if (!/^\d{1,8}$/.test(id)) return { error: 'bad-id' };
+  if (foodWeb.meals[id]) return foodWeb.meals[id];
+  const r = await webJson(MEALDB + 'lookup.php?i=' + id);
+  if (r.error) return { error: r.error };
+  const m = r.data && Array.isArray(r.data.meals) && r.data.meals[0];
+  if (!m) return { error: 'not-found' };
+  const ingredients = [];
+  for (let i = 1; i <= 20; i++) { const n = clip(m['strIngredient' + i], 60); if (n) ingredients.push({ name: n, amount: clip(m['strMeasure' + i], 40) }); }
+  const link = u => /^https:\/\//.test(u || '') ? u : '';
+  const out = { id, name: clip(m.strMeal, 80), category: clip(m.strCategory, 30), area: clip(m.strArea, 30), thumb: link(m.strMealThumb), ingredients,
+    steps: String(m.strInstructions || '').replace(/\r/g, '').slice(0, 6000), youtube: link(m.strYoutube), source: link(m.strSource), at: Date.now() };
+  foodWeb.meals[id] = out; saveFoodWeb();
+  return out;
+}
+
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml',
@@ -490,6 +583,9 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/links' && req.method === 'GET') return sendJson(req, res, 200, await links(url.searchParams.has('force')));
     if (p === '/api/calendars' && req.method === 'GET') return sendJson(req, res, 200, await calendars(url.searchParams.has('force')));
     if (p === '/api/sync' && req.method === 'POST') return sendJson(req, res, 200, sync(await readBody(req)));
+    if (p === '/api/food/barcode' && req.method === 'GET') return sendJson(req, res, 200, await barcode(String(url.searchParams.get('code') || '').trim()));
+    if (p === '/api/food/ideas' && req.method === 'GET') return sendJson(req, res, 200, await ideas(String(url.searchParams.get('i') || '')));
+    if (p === '/api/food/idea' && req.method === 'GET') return sendJson(req, res, 200, await idea(String(url.searchParams.get('id') || '').trim()));
     if (p === '/api/export' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="meadow-backup.json"' });
       return res.end(JSON.stringify(db, null, 2));
