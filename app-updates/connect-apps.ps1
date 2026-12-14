@@ -29,12 +29,12 @@ function FindApp($name, $candidates, $marker, $pickTitle) {
   if ($p -and (Test-Path (Join-Path $p 'program\server.js'))) { return (Join-Path $p 'program') }
   return $null
 }
-function Update($name, $folder, $newFile, $origHash) {
+function Update($name, $folder, $newFile, [string[]]$origHash) {
   $target = Join-Path $folder 'server.js'
   $newHash = NormHash $newFile
   $cur = NormHash $target
   if ($cur -eq $newHash) { Write-Host "  [ok] $name is already connected."; return $true }
-  if ($cur -ne $origHash) {
+  if ($origHash -notcontains $cur) {
     Write-Host "  [!] $name's server.js has changed since this update was made, so I left it alone."
     Write-Host "      Nothing was changed. Ask Claude for a fresh Meadow update for $name."
     return $false
@@ -52,7 +52,8 @@ Write-Host ""
 
 $money = FindApp 'Money Quest' @("$root\..\Money", "$U\OneDrive\Desktop\Money", "$U\Desktop\Money", "$U\OneDrive\Desktop\TTRPG\Money", "$U\OneDrive\Money", "$U\Documents\Money") 'Money Quest - local money tracker' 'Pick your Money Quest folder'
 if ($money) {
-  if (Update 'Money Quest' $money (Join-Path $here 'Money\server.js') '405bb0a0b51f129aadcda7260bd7bd152a156802e2a221aff51818626172c655') {
+  # the original Money Quest, or the version an earlier Meadow update put in (each new one adds people links)
+  if (Update 'Money Quest' $money (Join-Path $here 'Money\server.js') @('405bb0a0b51f129aadcda7260bd7bd152a156802e2a221aff51818626172c655', '0bfe2061057ffc9d9cff13ce47d55c6bc05c397661d82fdbece555c7e3de0e18')) {
     # Money Quest restarts by itself a few seconds after it stops
     Get-NetTCPConnection -LocalPort 3100 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
   }

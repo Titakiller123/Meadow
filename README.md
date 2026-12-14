@@ -11,6 +11,22 @@ It runs on your PC, like Money Quest. Your iPhone opens it through Tailscale and
    - opens it in your browser and shows the address for your iPhone.
 3. If Windows Firewall asks about Node.js, tick **Private networks** and click **Allow**.
 
+## Sharing Meadow at home (logins)
+Meadow is shared: everyone sees the same tasks, calendar, projects, kitchen, calendars and game nights. Each person signs in, and these stay their own: **Settings** (name, theme, what shows on Home), **Debts**, the **Meals** calorie log and **Money** (each person has their own Money Quest).
+- The person who set Meadow up owns everything that was there before logins. Your phone stays signed in after the update. Pick your username and password in **Settings > People and login** so you can sign in on another device.
+- **Adding someone**: Settings > People and login > *Add someone by username*. Meadow shows a 6-digit **setup code** next to their name (it's also in `data\server.log`). On their phone they open Meadow, tap **First time here? Use a setup code**, type their username, the code and a password they pick. Ubba's login is already made for you.
+- The first time they open Money, Meadow sets them up as their own person in Money Quest. In Money Quest itself they pick their name and can set their own PIN.
+- **Forgot a password**: tap **New code** next to them, they sign in again with the new code. **Remove** takes their login away (their personal things are kept in case they come back).
+- A brand-new phone always starts at the sign-in screen. On the PC itself you get in without a password until you pick one.
+- Logins are saved in `data\users.json` (passwords only as salted hashes). Backups only contain the shared things plus your own.
+
+### Their phone
+Their phone needs Tailscale to reach your PC:
+1. They install **Tailscale** from the App Store and make a free account.
+2. On a computer you open the [Tailscale admin console](https://login.tailscale.com/admin/machines), click **⋯** next to this PC, **Share**, and send it to their email. They accept the invite.
+3. They open the same address as you (`https://<your-pc>.<tailnet>.ts.net:10000`) in Safari, sign in and add it to their Home Screen.
+Sharing only lets them reach this PC (Meadow, Money Quest and Dice and Luck), not your other devices.
+
 ## Connect Money Quest and Dice and Luck (once)
 Double-click **Connect my apps.bat**. It finds your Money and Dice and Luck folders (or asks you to pick them) and adds a small read-only summary to each app.
 - That summary only answers programs on this PC. Phones, Tailscale and the internet can't see it, and it can't change anything.
@@ -80,7 +96,7 @@ Meadow is your home base. On the iPhone the bottom bar has **Home, Tasks, +, Cal
 - **Settings**: name, Light / Dark / Match phone, what shows on Home, campaigns, areas, sounds, backup. Under **Extras** you can switch the little garden and companion back on.
 
 ## Your data
-- Saved in `data\life.json`. A copy goes into `data\backups\` once a day, and the last 30 days are kept.
+- Saved in `data\life.json` (logins in `data\users.json`). A copy goes into `data\backups\` once a day, and the last 30 days are kept.
 - To update Meadow, copy new program files over the old ones. Never delete the `data` folder.
 - Scanned products and recipe ideas are kept in `data\foodweb.json`. Your PC is the only thing that talks to Open Food Facts and TheMealDB; it only sends them the barcode number or ingredient name.
 - Problems? `data\server.log` shows what Meadow printed when it last started.
