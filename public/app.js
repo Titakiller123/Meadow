@@ -241,7 +241,8 @@
     petals(el);
     chime();
     buddyLine = cheer();
-    toast(msg, () => { put('tasks', before); del('done', rec.id); });
+    const bought = /^buy\s+\S/i.test(t.title) ? (t.buy || t.title.replace(/^buy\s+/i, '')).trim() : '';
+    toast(msg, () => { put('tasks', before); del('done', rec.id); }, bought ? [['Put in kitchen', () => putAway(bought, t.place)]] : []);
   }
   function uncompleteTask(id) {
     const t = get('tasks', id); if (!t) return;
@@ -993,6 +994,17 @@
     { id: 'r-yogurtbowl', name: 'Yogurt bowl', mins: 5, need: ['yogurt'], opt: ['berr', 'banana', 'granola', 'oat', 'honey', 'apple'], steps: 'Yogurt topped with fruit and something crunchy.' },
     { id: 'r-noodles', name: 'Garlic noodles', mins: 15, need: ['noodle'], opt: ['garlic', 'soy', 'butter', 'egg', 'spinach', 'mushroom', 'onion'], steps: 'Cook noodles. Melt butter with lots of garlic, add soy sauce, toss with noodles and greens.' },
     { id: 'r-beanchili', name: 'Bean chili', mins: 35, need: ['bean'], opt: ['onion', 'tomato', 'ground', 'beef', 'pepper', 'corn', 'garlic', 'cheese', 'rice'], steps: 'Fry onion, garlic and meat, add beans, tomatoes and chili spices, simmer 25 min.' },
+    { id: 'r-bolognese', name: 'Spaghetti bolognese', mins: 40, need: ['pasta|spaghetti', 'ground beef|beef|ground turkey', 'tomato sauce|passata|canned tomatoes|tomato'], opt: ['onion', 'carrot', 'garlic', 'parmesan'], steps: 'Brown the meat with onion, carrot and garlic, add the tomatoes, simmer 20 to 30 min, and serve on spaghetti.' },
+    { id: 'r-oats', name: 'Overnight oats', mins: 5, need: ['oat', 'milk|yogurt|yoghurt'], opt: ['banana|berr|apple', 'honey', 'peanut butter'], steps: 'Mix half a cup of oats with milk or yogurt, top with fruit, and leave it in the fridge overnight.' },
+    { id: 'r-chickensoup', name: 'Chicken noodle soup', mins: 35, need: ['chicken', 'noodle|pasta'], opt: ['carrot', 'celery', 'onion', 'broth|stock'], steps: 'Simmer the chicken in broth with carrot, celery and onion for 20 min, shred the chicken, then add the noodles and cook until done.' },
+    { id: 'r-tunamelt', name: 'Tuna melt', mins: 15, need: ['tuna', 'bread', 'cheese'], opt: ['mayo', 'celery', 'onion'], steps: 'Mix the tuna with mayo, pile it on bread, top with cheese, and grill until bubbling.' },
+    { id: 'r-bakedpotato', name: 'Baked potatoes', mins: 60, need: ['potato'], opt: ['cheese', 'sour cream', 'butter', 'bean|broccoli|bacon'], steps: 'Bake at 200 °C (400 °F) for about an hour, or microwave 8 to 10 min, then split and fill.' },
+    { id: 'r-shakshuka', name: 'Shakshuka', mins: 25, need: ['egg', 'tomato|canned tomatoes|tomato sauce'], opt: ['pepper', 'onion', 'garlic', 'feta', 'bread'], steps: 'Simmer the tomatoes with onion, pepper and spices until thick, make wells, crack in the eggs, and cover until they\'re set.' },
+    { id: 'r-salmon', name: 'Salmon with rice and greens', mins: 25, need: ['salmon|fish|cod|tilapia'], opt: ['rice', 'broccoli|green bean|spinach|asparagus', 'lemon', 'soy'], steps: 'Season the fish and bake at 200 °C (400 °F) for 12 to 15 min, then serve with rice and steamed greens.' },
+    { id: 'r-burritobowl', name: 'Burrito bowl', mins: 25, need: ['rice', 'bean|chicken|ground beef'], opt: ['corn', 'salsa', 'cheese', 'lettuce', 'avocado', 'sour cream'], steps: 'Cook the rice, warm the beans or cook the meat with spices, and top with whatever fresh things you have.' },
+    { id: 'r-sandwich', name: 'Sandwiches', mins: 5, need: ['bread|bun|bagel', 'ham|turkey|chicken|cheese|tuna|egg|peanut butter'], opt: ['lettuce', 'tomato', 'mayo|mustard'], steps: 'Build it, cut it, eat it.' },
+    { id: 'r-maccheese', name: 'Mac and cheese', mins: 25, need: ['pasta|macaroni', 'cheese', 'milk'], opt: ['butter', 'flour', 'broccoli|ham'], steps: 'Cook the pasta. Melt butter, stir in a spoon of flour, add milk and stir until thick, melt in the cheese, then mix it with the pasta.' },
+    { id: 'r-steakveg', name: 'Steak and veg', mins: 25, need: ['steak|pork chop|pork'], opt: ['potato', 'broccoli|green bean|asparagus|carrot', 'butter', 'garlic'], steps: 'Sear the meat in a very hot pan and let it rest, then cook the veg in the same pan.' },
     { id: 'r-applecrumble', name: 'Apple crumble', mins: 45, need: ['apple', 'flour', 'butter'], opt: ['sugar', 'oat', 'cinnamon', 'berr'], steps: 'Slice soft apples into a dish with a little sugar. Rub 1 cup flour, 1/2 cup butter and 1/2 cup sugar into crumbs, scatter on top, bake 35 min.' },
   ];
   const food = () => all('food').filter(f => !f.gone);
@@ -1010,19 +1022,23 @@
   const sortFood = (a, b) => (a.expires || '9999').localeCompare(b.expires || '9999') || a.name.localeCompare(b.name);
   const useSoon = () => food().filter(f => { const n = daysLeft(f); return n != null && n <= 3; }).sort(sortFood);
   const fmtQty = f => f.qty === '' || f.qty == null ? '' : `${+(+f.qty).toFixed(2)}${f.unit && !['pcs'].includes(f.unit) ? (['g', 'kg', 'ml', 'L'].includes(f.unit) ? '' : ' ') + f.unit : ''}`;
-  const has = (items, k) => items.find(f => { const n = f.name.toLowerCase(); return n.includes(k) || (k.length > 3 && k.includes(n)); });
+  // an ingredient can list stand-ins: "pasta|spaghetti". The item that expires soonest wins.
+  const has = (items, k) => { const alts = String(k).split('|'); return items.slice().sort(sortFood).find(f => { const n = f.name.toLowerCase(); return alts.some(a => n.includes(a) || (a.length > 3 && a.includes(n))); }); };
+  const ingName = k => String(k).split('|')[0];
   // rank recipes: how much of it you have, and how many soon-to-expire things it uses up
   function recipeMatches() {
-    const items = food().filter(f => f.place !== 'freezer' || true), list = [...RECIPES, ...recipesMine().map(r => ({ ...r, mine: true, need: (r.ingredients || []).map(x => x.toLowerCase()), opt: [] }))];
+    const items = food().filter(f => !(daysLeft(f) < 0)), list = [...RECIPES, ...recipesMine().map(r => ({ ...r, mine: true, need: (r.ingredients || []).map(x => x.toLowerCase()), opt: [] }))];
     return list.map(r => {
       const needHave = r.need.filter(k => has(items, k)), optHave = r.opt.filter(k => has(items, k));
       const used = [...new Set([...needHave, ...optHave].map(k => has(items, k)))];
       const urgent = used.filter(f => { const n = daysLeft(f); return n != null && n <= 3; });
-      const missing = r.need.filter(k => !has(items, k));
+      const missing = r.need.filter(k => !has(items, k)).map(ingName);
       const ok = r.need.length ? needHave.length / r.need.length : Math.min(1, optHave.length / (r.min || 2));
-      const score = ok * 100 + urgent.length * 25 + optHave.length * 4 - missing.length * 30;
-      return { r, used, urgent, missing, ok, score, can: missing.length === 0 && (r.need.length || optHave.length >= (r.min || 2)) };
-    }).filter(m => m.used.length).sort((a, b) => b.score - a.score);
+      const can = missing.length === 0 && (r.need.length || optHave.length >= (r.min || 2));
+      const soonest = Math.min(99, ...used.map(f => daysLeft(f) ?? 99));
+      const score = (can ? 1000 : 0) + urgent.length * 100 + optHave.length * 10 - soonest;
+      return { r, used, urgent, missing, ok, score, can };
+    }).filter(m => m.used.length && m.missing.length <= 1).sort((a, b) => b.score - a.score);
   }
   function foodRow(f, i) {
     const st = freshState(f), start = +f.startQty || +f.qty || 0, pct = start && f.qty !== '' ? Math.max(0, Math.min(100, Math.round(+f.qty / start * 100))) : null;
@@ -1061,14 +1077,16 @@
         <section class="panel">${panelHead('fridge', 'Your food', `<span class="count">${shown.length}</span>`, 'accent')}
           <form class="quick" data-form="quick-food"><label class="sr" for="qfood">Add food</label><input id="qfood" name="q" placeholder="Add food, e.g. “milk 2L” or “chicken fri”" autocomplete="off" enterkeyhint="done"><button type="button" class="qscan" data-act="scan" data-id="kitchen" aria-label="Scan a barcode" title="Scan a barcode">${ic('scan')}</button><button>Add</button></form>
           <div class="stockbar"><button type="button" data-act="scan" data-id="kitchen">${ic('scan', 's')}Scan in</button><button type="button" data-act="new-leftover">${ic('flame', 's')}Leftovers</button><button type="button" data-act="stock-count" ${items.length ? '' : 'disabled'}>${ic('list', 's')}Stock check</button><span>${lastCountLabel()}</span></div>
+          <div class="seg viewseg" role="group" aria-label="Sort">${[['date', 'Expires first'], ['type', 'By type']].map(([v, n]) => `<button type="button" data-act="food-view" data-id="${v}" class="${foodView === v ? 'on' : ''}" aria-pressed="${foodView === v}">${n}</button>`).join('')}</div>
           <div class="chips">${[['all', 'All', items.length], ['soon', 'This week', items.filter(f => daysLeft(f) != null && daysLeft(f) <= 7).length], ...(items.some(f => f.leftover) ? [['left', 'Leftovers', items.filter(f => f.leftover).length]] : []), ...PLACES.map(([id, n]) => [id, n, count(id)])].map(([id, n, c]) => `<button class="chip ${foodFilter === id ? 'on' : ''}" data-act="food-filter" data-id="${id}" aria-pressed="${foodFilter === id}">${n} <span class="c">${c}</span></button>`).join('')}</div>
-          ${shown.length ? shown.map(foodRow).join('') : `<div class="empty">${items.length ? 'Nothing here.' : 'Add what\'s in your fridge, freezer and cupboards. Meadow guesses the expiry date if you leave it out, tells you what to use first, and suggests what to cook.'}</div>`}
+          ${shown.length ? (foodView === 'type' ? byTypeRows(shown) : shown.map(foodRow).join('')) : `<div class="empty">${items.length ? 'Nothing here.' : 'Add what\'s in your fridge, freezer and cupboards. Meadow guesses the expiry date if you leave it out, tells you what to use first, and suggests what to cook.'}</div>`}
         </section>
         <div>
           <section class="panel">${panelHead('book', 'Cook with what you have', `<button class="linkbtn" data-act="new-recipe">${ic('plus', 's')}My recipe</button>`, 'accent')}
             ${matches.length ? matches.slice(0, 6).map((m, i) => `<button class="recipe ${i ? '' : 'first'}" data-act="open-recipe" data-id="${m.r.id}"><span class="lt"><b>${esc(m.r.name)}${m.r.mine ? ' <span class="tag">mine</span>' : ''}</b><span>${m.can ? `<span class="okk">You have it all</span>` : `Missing ${esc(m.missing.join(', '))}`} · ${m.r.mins} min</span>${m.urgent.length ? `<span class="uses">Uses up ${esc(m.urgent.map(f => f.name).join(', '))}</span>` : ''}</span><span class="have num">${m.used.length}<small>yours</small></span></button>`).join('')
               : '<div class="empty">Add some food and recipes that use it show up here, with the ones that use up expiring things first.</div>'}
           </section>
+          ${lowPanel()}
           ${ideasPanel()}
           <section class="panel">${panelHead('chart', 'Food waste', '<span class="count">8 weeks</span>', 'accent')}
             <div class="wbars" role="img" aria-label="Eaten and wasted items per week for 8 weeks">${w.weeks.map((x, i) => `<div title="Week of ${shortDay(x.a)}: ${x.used} eaten, ${x.wasted} wasted"><i class="u" style="height:${x.used / wmax * 100}%"></i><i class="w" style="height:${x.wasted / wmax * 100}%"></i><span>${i === 7 ? 'now' : ''}</span></div>`).join('')}</div>
@@ -1082,6 +1100,7 @@
     const items = food(); if (!items.length) return '';
     const soon = useSoon().slice(0, 4), best = recipeMatches().find(m => m.urgent.length) || recipeMatches().find(m => m.can);
     return `<section class="panel">${panelHead('fridge', 'Kitchen', goLink('kitchen', 'Fridge'), 'accent')}
+      ${runningLow().length ? `<button class="line first lowline" data-tab="kitchen"><div class="lt"><b style="font-size:14.5px">Running low</b><span>${esc(runningLow().slice(0, 3).map(x => x.name).join(', '))}</span></div><span class="tag warn">${runningLow().length}</span></button>` : ''}
       ${soon.length ? `<div class="kicker">Use first</div>${soon.map((f, i) => { const st = freshState(f); return `<button class="line ${i ? '' : 'first'}" style="min-height:40px;padding:6px 0" data-act="edit-food" data-id="${f.id}"><div class="lt"><b style="font-size:14.5px">${esc(f.name)}</b></div><span class="tag ${st.cls === 'bad' ? 'bad' : 'warn'}">${esc(st.label)}</span></button>`; }).join('')}` : `<div class="empty">Nothing needs using up in the next 3 days. ${items.length} items in stock.</div>`}
       ${best ? `<button class="recipe first" style="margin-top:8px;border-top:1px dashed var(--line)" data-act="open-recipe" data-id="${best.r.id}"><span class="lt"><b>Tonight: ${esc(best.r.name)}</b><span>${best.urgent.length ? `Uses up ${esc(best.urgent.map(f => f.name).join(', '))}` : 'You have everything'} · ${best.r.mins} min</span></span><span class="go">${ic('right', 's')}</span></button>` : ''}
     </section>`;
@@ -1132,10 +1151,11 @@
     if (sc.found) return `<div class="scaninfo">${sc.image ? `<img src="${esc(sc.image)}" alt="" loading="lazy">` : `<span class="lic accent">${ic('scan', 'm')}</span>`}<div><b>${esc(sc.name)}</b><span>${[sc.brand, sc.quantity].filter(Boolean).map(esc).join(' · ')}${sc.mine ? `${sc.brand || sc.quantity ? ' · ' : ''}remembered from last time` : ''}</span>${sc.kcal100 != null ? `<span>${nutLine(sc)}</span>` : ''}</div>${sc.grade ? `<span class="grade g-${esc(sc.grade)}" title="Nutri-Score">${esc(sc.grade.toUpperCase())}</span>` : ''}</div>`;
     return `<p class="note warn" style="margin:-4px 0 12px">${sc.error === 'offline' ? 'Your PC couldn\'t reach the product database right now.' : 'This barcode isn\'t in the product database yet.'} Fill it in once and Meadow remembers it the next time you scan it.</p>`;
   }
-  function restock(f) {
-    const title = `Buy ${f.name}`;
-    if (openTasks().some(t => t.title.toLowerCase() === title.toLowerCase())) return false;
-    addTask({ title, list: 'inbox' }); return true;
+  function restock(f) { return buyTask(f.name, f.place); }
+  // "Buy X" tasks remember the item, so ticking one off can put it straight back in the kitchen
+  function buyTask(name, place) {
+    if (openTasks().some(t => /^buy\s/i.test(t.title) && foodKey(t.title.replace(/^buy\s+/i, '')) === foodKey(name))) return false;
+    addTask({ title: `Buy ${name}`, list: 'inbox', buy: name, place: place || '' }); return true;
   }
 
   let scanFor = 'kitchen';
@@ -1433,6 +1453,65 @@
     setTimeout(() => { const i = document.querySelector('[data-form=quick-meal] input'); if (i) i.focus(); }, 0);
   }
 
+
+  // ---------- Running low: restock ideas from what you actually use ----------
+  // "Eggs!" -> "egg", "Tomatoes" -> "tomato"
+  const foodKey = n => String(n || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').map(w => w.length > 3 && /oes$/.test(w) ? w.slice(0, -2) : w.length > 2 && /[^s]s$/.test(w) ? w.slice(0, -1) : w).join(' ');
+  function runningLow() {
+    const t = today(), since = addDays(t, -60), snooze = settings().lowSnooze || {}, out = [], seen = new Set();
+    const inStock = new Set(food().filter(f => f.qty === '' || f.qty == null || +f.qty > 0).map(f => foodKey(f.name)));
+    const buying = new Set(openTasks().filter(x => /^buy\s/i.test(x.title)).map(x => foodKey(x.title.replace(/^buy\s+/i, ''))));
+    const skip = k => seen.has(k) || buying.has(k) || (snooze[k] && snooze[k] >= t);
+    // kept-in-stock items about to run out
+    for (const f of food().filter(f => f.restock).sort(sortFood)) {
+      const k = foodKey(f.name), n = daysLeft(f); if (n == null || n > 2 || skip(k)) continue;
+      seen.add(k); out.push({ key: k, name: f.name, place: f.place, why: n < 0 ? 'Yours is past its date' : n === 0 ? 'Yours runs out today' : n === 1 ? 'Yours runs out tomorrow' : 'Yours runs out in 2 days' });
+    }
+    // things you keep finishing and don't have now
+    const used = {};
+    for (const l of all('foodlog')) if (l.outcome === 'used' && l.day >= since) { const k = foodKey(l.name); (used[k] = used[k] || { n: 0, name: l.name, at: 0 }); used[k].n++; if ((l.at || 0) > used[k].at) { used[k].at = l.at || 0; used[k].name = l.name; } }
+    for (const [k, u] of Object.entries(used).sort((a, b) => b[1].n - a[1].n)) {
+      if (u.n < 2 || inStock.has(k) || skip(k)) continue;
+      const last = all('food').filter(f => foodKey(f.name) === k).sort((a, b) => (b.goneAt || b.created || 0) - (a.goneAt || a.created || 0))[0];
+      seen.add(k); out.push({ key: k, name: u.name, place: last ? last.place : 'fridge', why: `You used this ${u.n} times lately and it's gone` });
+    }
+    return out;
+  }
+  function lowPanel() {
+    const xs = runningLow(); if (!xs.length) return '';
+    return `<section class="panel">${panelHead('cart', 'Running low', `<span class="count">${xs.length}</span>`, 'warn')}
+      ${xs.slice(0, 8).map((x, i) => `<div class="line ${i ? '' : 'first'} lowrow"><div class="lt"><b>${esc(x.name)}</b><span>${esc(x.why)}</span></div><button class="btn" data-act="low-add" data-id="${esc(x.key)}">${ic('plus', 's')}Add to tasks</button><button class="iconbtn" data-act="low-skip" data-id="${esc(x.key)}" aria-label="Not now for ${esc(x.name)}" title="Not now (2 weeks)">${ic('x', 's')}</button></div>`).join('')}
+    </section>`;
+  }
+  // you ticked off "Buy X": put X back in the kitchen, like it was last time
+  function putAway(name, place) {
+    const k = foodKey(name), last = all('food').filter(f => foodKey(f.name) === k).sort((a, b) => (b.created || 0) - (a.created || 0))[0];
+    const pl = place || (last && last.place) || 'fridge', nm = last ? last.name : name.replace(/^./, c => c.toUpperCase());
+    const it = { id: uid(), name: nm, place: pl, qty: last && hasNum(last.startQty) ? +last.startQty : '', unit: last ? last.unit || 'pcs' : 'pcs', bought: today(), expires: addDays(today(), guessDays(nm, pl)), opened: false, notes: '', created: Date.now() };
+    if (last) { it.startQty = it.qty; for (const f of ['spot', 'restock', 'barcode', 'brand', ...NUT]) if (last[f] != null && last[f] !== '') it[f] = last[f]; if (last.leftover) delete it.leftover; }
+    else it.startQty = it.qty;
+    put('food', it);
+    toast(`${nm} is in the ${pl}, good until ${dayLabel(it.expires).toLowerCase()}. Tap it to fix the date.`, () => del('food', it.id));
+  }
+
+  // ---------- Kitchen list grouped by type ----------
+  let foodView = (() => { try { return localStorage.getItem('meadow-foodview') || 'date'; } catch { return 'date'; } })();
+  const TYPES = [
+    ['Meat & fish', /\b(chicken|turkey|pork|beef|steak|sausages?|bacon|ham|fish|salmon|cod|tilapia|shrimp|tuna|ground|mince|deli)\b/],
+    ['Dairy & eggs', /\b(milk|cream|yogh?urt|cheese|cheddar|mozzarella|parmesan|feta|butter|eggs?)\b/],
+    ['Fruit', /\b(apples?|bananas?|berries|strawberries|blueberries|raspberries|grapes|oranges?|lemons?|limes?|mangos?|pears?|peach(es)?|melon|avocados?)\b/],
+    ['Vegetables', /\b(lettuce|spinach|greens|arugula|kale|carrots?|celery|cabbage|broccoli|peppers?|tomato(es)?|cucumbers?|zucchini|onions?|garlic|potato(es)?|mushrooms?|corn|peas|beans|herbs?|basil|cilantro|asparagus)\b/],
+    ['Bread & grains', /\b(bread|buns|bagels?|tortillas?|wraps?|rice|pasta|spaghetti|penne|macaroni|noodles|oats|flour|cereal|granola)\b/],
+    ['Leftovers', /\b(leftovers?|soup|stew|cooked)\b/],
+    ['Drinks', /\b(juice|soda|pop|beer|wine|water|coffee|tea|kombucha|coke)\b/],
+    ['Sauces & spreads', /\b(sauce|ketchup|mustard|mayo|mayonnaise|salsa|jam|peanut butter|dressing|hummus|honey|syrup)\b/],
+  ];
+  const guessType = f => (f.leftover ? 'Leftovers' : (TYPES.find(([, re]) => re.test(f.name.toLowerCase())) || ['Other'])[0]);
+  function byTypeRows(items) {
+    const order = [...TYPES.map(x => x[0]), 'Other'], groups = {};
+    for (const f of items) (groups[guessType(f)] = groups[guessType(f)] || []).push(f);
+    return order.filter(g => groups[g]).map(g => `<div class="group">${esc(g)}<span class="c">${groups[g].length}</span></div>${groups[g].sort(sortFood).map((f, i) => foodRow(f, i)).join('')}`).join('');
+  }
 
   // ---------- Leftovers: cooked food, with Health Canada's safe storage times ----------
   // https://www.canada.ca/en/health-canada/services/general-food-safety-tips/safe-food-storage.html
@@ -1874,13 +1953,13 @@
   function recipeSheet(id) {
     const m = recipeMatches().find(x => x.r.id === id) || { r: RECIPES.find(r => r.id === id) || { ...get('recipes', id), need: (get('recipes', id)?.ingredients || []).map(x => x.toLowerCase()), opt: [] }, used: [], urgent: [], missing: [] };
     const r = m.r, items = food();
-    const line = (k, req) => { const f = has(items, k); return `<li class="${f ? 'got' : 'miss'}">${f ? ic('check', 's') : ic('x', 's')}<span>${esc(f ? f.name : k)}${req ? '' : ' <small>(optional)</small>'}</span>${f && f.expires ? `<small class="${daysLeft(f) <= 3 ? 'late' : ''}">${esc(freshState(f).label.toLowerCase())}</small>` : ''}</li>`; };
+    const line = (k, req) => { const f = has(items, k); return `<li class="${f ? 'got' : 'miss'}">${f ? ic('check', 's') : ic('x', 's')}<span>${esc(f ? f.name : ingName(k))}${req ? '' : ' <small>(optional)</small>'}</span>${f && f.expires ? `<small class="${daysLeft(f) <= 3 ? 'late' : ''}">${esc(freshState(f).label.toLowerCase())}</small>` : ''}</li>`; };
     const opt = r.opt.filter(k => has(items, k));
     openSheet(`
       <h3>${esc(r.name)}</h3>
       <p class="muted" style="margin:-8px 0 12px">${r.mins ? `${r.mins} min · ` : ''}${m.missing.length ? `missing ${m.missing.length}` : 'you have everything you need'}</p>
       <ul class="ingr">${r.need.map(k => line(k, true)).join('')}${opt.map(k => line(k, false)).join('')}</ul>
-      ${r.opt.filter(k => !has(items, k)).length ? `<p class="note">Also works with: ${esc(r.opt.filter(k => !has(items, k)).join(', '))}</p>` : ''}
+      ${r.opt.filter(k => !has(items, k)).length ? `<p class="note">Also works with: ${esc(r.opt.filter(k => !has(items, k)).map(k => k.replace(/\|/g, ' or ')).join(', '))}</p>` : ''}
       ${r.steps ? `<div class="field" style="margin-top:12px"><span class="lbl">How</span><p style="margin:0;line-height:1.55">${esc(r.steps)}</p></div>` : ''}
       <div class="btnrow">${r.mine ? `<button class="btn danger" data-act="delete-recipe" data-id="${r.id}">Delete</button>` : ''}${m.missing.length ? `<button class="btn" data-act="shop-missing" data-id="${r.id}">${ic('cart', 's')}Add missing to shopping</button>` : ''}<button class="btn solid" data-act="close">Close</button></div>
     `, { kind: 'recipe', recipe: r.id });
@@ -1901,7 +1980,7 @@
     put('food', { ...f, gone: outcome, goneAt: Date.now() }); put('foodlog', rec);
     let msg = outcome === 'used' ? `Finished ${f.name}.` : `Tossed ${f.name}.`;
     if (f.restock && restock(f)) { msg += ' Added to your shopping tasks.'; return toast(msg, () => { put('food', before); del('foodlog', rec.id); }); }
-    toast(msg, () => { put('food', before); del('foodlog', rec.id); }, [['Buy again', () => { addTask({ title: `Buy ${f.name}`, list: 'inbox' }); toast(`Added “Buy ${f.name}” to your tasks`); }]]);
+    toast(msg, () => { put('food', before); del('foodlog', rec.id); }, [['Buy again', () => { buyTask(f.name, f.place); toast(`Added “Buy ${f.name}” to your tasks`); }]]);
   }
   function addSheet() {
     openSheet(`
@@ -2121,6 +2200,9 @@
       case 'food-filter': foodFilter = id; if (tab !== 'kitchen') { tab = 'kitchen'; history.replaceState(null, '', '#kitchen'); } return render();
       case 'open-recipe': return recipeSheet(id);
       case 'scan': return scanSheet(id || 'kitchen');
+      case 'food-view': foodView = id; try { localStorage.setItem('meadow-foodview', id); } catch {} return render();
+      case 'low-add': { const x = runningLow().find(y => y.key === id); if (!x) return; buyTask(x.name, x.place); toast(`Added “Buy ${x.name}” to your tasks`); return; }
+      case 'low-skip': { const sn = { ...(settings().lowSnooze || {}) }; sn[id] = addDays(today(), 14); for (const k of Object.keys(sn)) if (sn[k] < today()) delete sn[k]; setSetting('lowSnooze', sn); return; }
       case 'new-leftover': return leftoverSheet({ id: uid(), name: '', leftover: 'meat', place: 'fridge', qty: '', unit: 'portions', bought: today(), expires: '', opened: true, notes: '', created: Date.now() }, true);
       case 'save-leftover': return saveLeftover();
       case 'scan-skip': return foodSheet({ id: uid(), name: '', place: 'fridge', qty: '', unit: 'pcs', expires: '', bought: today(), opened: false, notes: '', created: Date.now() }, true);
@@ -2133,7 +2215,7 @@
       case 'shop-idea': {
         const j = sheetState && sheetState.idea; if (!j) return closeSheet();
         const miss = j.ingredients.filter(x => !haveIng(food(), x.name)).map(x => x.name);
-        miss.forEach(k => addTask({ title: `Buy ${k.toLowerCase()}`, list: 'inbox' })); closeSheet();
+        miss.forEach(k => buyTask(k.toLowerCase())); closeSheet();
         toast(miss.length ? `Added ${miss.length} item${miss.length === 1 ? '' : 's'} to your tasks` : 'You have everything'); return;
       }
       case 'save-idea': {
@@ -2164,7 +2246,7 @@
         put('recipes', { id: uid(), name, mins: parseInt(p.querySelector('[name=mins]').value) || 0, ingredients, steps: p.querySelector('[name=steps]').value.trim(), created: Date.now() }); closeSheet(); toast(`Saved ${name}`); return;
       }
       case 'delete-recipe': { const r = get('recipes', id); if (r) { del('recipes', id); closeSheet(); toast(`Deleted ${r.name}`, () => put('recipes', r)); } return; }
-      case 'shop-missing': { const m = recipeMatches().find(x => x.r.id === id); const miss = m ? m.missing : []; miss.forEach(k => addTask({ title: `Buy ${k}`, list: 'inbox' })); closeSheet(); toast(miss.length ? `Added ${miss.length} item${miss.length === 1 ? '' : 's'} to your tasks` : 'Nothing missing'); return; }
+      case 'shop-missing': { const m = recipeMatches().find(x => x.r.id === id); const miss = m ? m.missing : []; miss.forEach(k => buyTask(k)); closeSheet(); toast(miss.length ? `Added ${miss.length} item${miss.length === 1 ? '' : 's'} to your tasks` : 'Nothing missing'); return; }
       case 'new-debt': return debtSheet({ id: uid(), name: '', kind: 'card', balance: '', start: '', apr: '', min: '', dueDay: '', notes: '', payments: [], created: Date.now() }, true);
       case 'edit-debt': { const d = get('debts', id); if (d) debtSheet(d, false); return; }
       case 'save-debt': {
