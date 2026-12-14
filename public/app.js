@@ -82,6 +82,78 @@
   const all = coll => Object.values(S.db[coll]).filter(x => !x.deleted);
   const get = (coll, id) => { const x = S.db[coll][id]; return x && !x.deleted ? x : null; };
 
+  // ---------- who's using Meadow ----------
+  // Meadow is shared, but each person signs in. Their settings, debts, calorie log and money are their own.
+  const knownHdr = () => (S.rev > 0 || S.user ? { 'X-Meadow-Known': '1' } : {});
+  function resetLocal(user) {
+    for (const c of COLLS) S.db[c] = {};
+    S.rev = 0; S.outbox = []; S.links = {}; S.cals = {}; S.user = user; S.acct = null; S.me = null;
+    persist();
+  }
+  async function api(path, body) {
+    const r = await fetch(path, body === undefined ? { headers: knownHdr() } : { method: 'POST', headers: { 'Content-Type': 'application/json', ...knownHdr() }, body: JSON.stringify(body) });
+    let j = {}; try { j = await r.json(); } catch {}
+    if (!r.ok) throw Object.assign(new Error(j.error && j.error !== 'login' ? j.error : 'Please sign in'), { status: r.status });
+    return j;
+  }
+  let loginMode = 'login';
+  function showLogin(msg) {
+    let el = $('#login');
+    if (!el) { el = document.createElement('div'); el.id = 'login'; document.body.appendChild(el); }
+    const first = loginMode === 'first';
+    el.innerHTML = `<form class="panel login-card" data-form="${first ? 'first-login' : 'login'}">
+      <div class="login-logo" aria-hidden="true">🌱</div>
+      <h2>${first ? 'Set up your login' : 'Sign in to Meadow'}</h2>
+      <p class="muted">${first ? 'Use the setup code you were given, then pick your own password.' : 'Meadow is shared at home. Sign in so your own settings and money show up.'}</p>
+      <div class="field"><label for="lg-name">Username</label><input id="lg-name" class="inp big" name="name" autocomplete="username" autocapitalize="off" spellcheck="false" required></div>
+      ${first ? `<div class="field"><label for="lg-code">Setup code</label><input id="lg-code" class="inp" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6 digits" required></div>` : ''}
+      <div class="field"><label for="lg-pw">${first ? 'Pick a password' : 'Password'}</label><input id="lg-pw" class="inp" name="password" type="password" autocomplete="${first ? 'new-password' : 'current-password'}" required minlength="${first ? 4 : 1}"></div>
+      <div class="note warn" id="lg-msg" role="alert">${esc(msg || '')}</div>
+      <div class="btnrow"><button class="btn solid" style="flex:1">${first ? 'Save and sign in' : 'Sign in'}</button></div>
+      <button type="button" class="linkbtn" data-act="login-mode">${first ? 'I already have a password' : 'First time here? Use a setup code'}</button>
+    </form>`;
+    el.hidden = false; document.body.classList.add('locked');
+    setTimeout(() => { const i = $('#lg-name'); if (i && !i.value) i.focus(); }, 60);
+  }
+  function hideLogin() { const el = $('#login'); if (el) el.hidden = true; document.body.classList.remove('locked'); }
+  async function doLogin(f) {
+    const v = n => (f.querySelector(`[name=${n}]`) || {}).value || '';
+    const first = f.dataset.form === 'first-login', msg = $('#lg-msg');
+    if (msg) msg.textContent = 'Signing in…';
+    try {
+      const a = await api(first ? '/api/first-login' : '/api/login', { name: v('name').trim(), password: v('password'), code: v('code') });
+      // a different person on this device: start from their data, not the last person's
+      if (S.user !== a.user.id && !(S.user === undefined && a.user.main)) resetLocal(a.user.id);
+      S.user = a.user.id; S.me = a.user; S.acct = a; persist();
+      loginMode = 'login'; hideLogin(); render(); sync(); refreshLinks(true); refreshCals(true);
+      toast(first ? `Welcome, ${a.user.name}!` : `Signed in as ${a.user.name}`);
+    } catch (e) { if (msg) msg.textContent = e.message || 'Couldn\'t reach your PC. Try again.'; }
+  }
+  async function loadAcct() {
+    try { const a = await api('/api/me'); const before = JSON.stringify(S.acct); S.acct = a; S.me = a.user; persist(); if (JSON.stringify(a) !== before) rerender(); }
+    catch (e) { if (e.status === 401) showLogin(); }
+  }
+  function peoplePanel() {
+    const a = S.acct;
+    if (!a) return `<section class="panel">${panelHead('user', 'People and login')}<div class="muted" style="font-size:14px">Connect to your PC to see who uses Meadow.</div></section>`;
+    const me = a.user, main = me.main;
+    const rows = a.people.map((p, i) => `<div class="line ${i ? '' : 'first'}" style="min-height:52px"><div class="lt"><b>${esc(p.name || 'No username yet')}${p.me ? ' <span class="count">(you)</span>' : ''}</b><span>${p.ready ? (p.main ? 'Set Meadow up' : 'Has their own login') : p.setupCode ? `Hasn't signed in yet · setup code <b class="num" style="letter-spacing:.08em">${esc(p.setupCode)}</b>` : 'Hasn\'t signed in yet'}</span></div>
+      ${main && !p.main ? `<button class="textbtn" data-act="person-reset" data-id="${esc(p.id)}" title="For when they forget their password">New code</button><button class="textbtn" data-act="person-remove" data-id="${esc(p.id)}">Remove</button>` : ''}</div>`).join('');
+    const nudge = main && !me.hasPassword ? `<div class="note warn" style="margin:0 0 12px">Pick a username and password, so you can sign in on another phone or after clearing Safari. Until then this device stays signed in as you.</div>` : '';
+    return `<section class="panel">${panelHead('user', 'People and login', `<span class="count">Signed in as ${esc(me.name || 'you')}</span>`)}
+      ${nudge}
+      <form data-form="account">
+        <div class="two"><div class="field"><label for="ac-name">Your username</label><input id="ac-name" class="inp" name="name" value="${esc(me.name)}" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Pick one"></div>
+        <div class="field"><label for="ac-pw">${me.hasPassword ? 'New password' : 'Password'}</label><input id="ac-pw" class="inp" name="password" type="password" autocomplete="new-password" placeholder="${me.hasPassword ? 'Leave empty to keep it' : 'At least 4 characters'}"></div></div>
+        ${me.hasPassword ? `<div class="field"><label for="ac-cur">Current password (only to change it)</label><input id="ac-cur" class="inp" name="currentPassword" type="password" autocomplete="current-password"></div>` : ''}
+        <div class="btnrow"><button class="btn solid">Save</button>${me.hasPassword || !main ? `<button type="button" class="btn" data-act="logout">${ic('x', 's')}Sign out</button>` : ''}</div>
+      </form>
+      <div style="margin-top:14px">${rows}</div>
+      ${main ? `<form class="quick" data-form="add-person" style="margin-top:10px"><label class="sr" for="np">Add someone</label><input id="np" name="q" placeholder="Add someone by username" autocomplete="off" autocapitalize="off"><button>Add</button></form>
+      <div class="note">Everyone shares tasks, the calendar, projects and the kitchen. Each person has their own settings, debts, calorie log and Money Quest. Someone new signs in on their phone with <b>First time here? Use a setup code</b>.</div>` : '<div class="note">Everyone shares tasks, the calendar, projects and the kitchen. Your settings, debts, calorie log and money are only yours.</div>'}
+    </section>`;
+  }
+
   let syncState = 'idle', syncing = false, again = false, timer = null, calsDirty = false;
   const soon = () => { clearTimeout(timer); timer = setTimeout(sync, 400); };
   async function sync() {
@@ -89,9 +161,12 @@
     syncing = true; syncState = 'busy'; drawSync();
     const sending = S.outbox.slice(0, 2000);
     try {
-      const r = await fetch('/api/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ since: S.rev, changes: sending }) });
+      const r = await fetch('/api/sync', { method: 'POST', headers: { 'Content-Type': 'application/json', ...knownHdr() }, body: JSON.stringify({ since: S.rev, changes: sending }) });
+      if (r.status === 401) { syncing = false; syncState = 'idle'; drawSync(); showLogin(); return; }
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
+      if (j.user && S.user && S.user !== j.user.id) { resetLocal(j.user.id); syncing = false; return sync(); } // someone else signed in on this device
+      if (j.user) { S.user = j.user.id; S.me = j.user; }
       S.outbox.splice(0, sending.length);
       const pending = new Set(S.outbox.map(o => o.coll + '/' + o.item.id));
       let changed = false;
@@ -122,7 +197,7 @@
   async function refreshLinks(force) {
     if (linksBusy) return; linksBusy = true;
     try {
-      const r = await fetch('/api/links' + (force ? '?force=1' : ''));
+      const r = await fetch('/api/links' + (force ? '?force=1' : ''), { headers: knownHdr() });
       if (r.ok) { const j = await r.json(); const before = JSON.stringify(S.links); S.links = j; persist(); if (JSON.stringify(j) !== before) rerender(); }
     } catch {}
     linksBusy = false;
@@ -130,7 +205,7 @@
   async function refreshCals(force) {
     if (calsBusy) return; calsBusy = true;
     try {
-      const r = await fetch('/api/calendars' + (force ? '?force=1' : ''));
+      const r = await fetch('/api/calendars' + (force ? '?force=1' : ''), { headers: knownHdr() });
       if (r.ok) { const j = await r.json(); const before = JSON.stringify(S.cals); S.cals = j; persist(); if (JSON.stringify(j) !== before) rerender(); }
     } catch {}
     calsBusy = false;
@@ -1736,6 +1811,7 @@
   }
 
   // ---------- Settings ----------
+  let settingsAcctAsked = false;
   function viewSettings() {
     const s = settings();
     const sw = (key, on, label, hint) => `<div class="toggle"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span><button class="switch ${on ? 'on' : ''}" data-act="toggle-set" data-id="${key}" role="switch" aria-checked="${!!on}" aria-label="${label}"></button></div>`;
@@ -1747,7 +1823,9 @@
     const recs = all('done'), ws = weekStart(today());
     const weeks = [...Array(8)].map((_, i) => { const a = addDays(ws, -7 * (7 - i)), b = addDays(a, 6); return { a, n: recs.filter(r => r.day >= a && r.day <= b).length }; });
     const max = Math.max(1, ...weeks.map(w => w.n));
+    if (!settingsAcctAsked) { settingsAcctAsked = true; loadAcct(); }
     return `<div class="cols"><div>
+      ${peoplePanel()}
       <section class="panel">${panelHead('user', 'You')}
         <div class="field" style="margin:0"><label for="setname">Your name (for the greeting)</label><input id="setname" class="inp" data-set="name" value="${esc(s.name)}" placeholder="Your name" autocomplete="given-name"></div>
       </section>
@@ -1781,7 +1859,7 @@
         <div class="muted" style="font-size:14px">${syncState === 'offline' ? 'Can\'t reach your PC right now. Everything is saved on this device and will sync later.' : 'Connected to your PC.'}${S.outbox.length ? ` ${S.outbox.length} change${S.outbox.length > 1 ? 's' : ''} waiting.` : ''}</div>
         <div class="btnrow"><button class="btn" data-act="sync-now">${ic('sync', 's')}Sync now</button><a class="btn" href="/api/export" download>${ic('download', 's')}Backup</a></div>
       </section>
-      <div class="muted" style="text-align:center;font-size:12.5px;padding:14px 0 20px">Meadow · version 5.3</div>
+      <div class="muted" style="text-align:center;font-size:12.5px;padding:14px 0 20px">Meadow · version 5.4</div>
       </div></div>`;
   }
 
@@ -2064,6 +2142,11 @@
   }
 
   // ---------- effects ----------
+  // a second tap within 4 seconds confirms something that can't be undone
+  function confirmTwice(el, msg) {
+    if (el.dataset.armed && Date.now() - +el.dataset.armed < 4000) { delete el.dataset.armed; return true; }
+    el.dataset.armed = Date.now(); toast(msg); return false;
+  }
   function toast(msg, undo, extra = []) {
     $('#toasts').innerHTML = ''; // one message at a time
     const el = document.createElement('div');
@@ -2203,6 +2286,10 @@
         closeSheet(); toast(`Deleted ${l.name}. Its tasks moved to Inbox.`); return;
       }
       case 'sync-now': sync(); refreshLinks(true); refreshCals(true); return;
+      case 'login-mode': loginMode = loginMode === 'first' ? 'login' : 'first'; return showLogin();
+      case 'logout': api('/api/logout', {}).then(() => { resetLocal(undefined); render(); showLogin(); }).catch(e => toast(e.message)); return;
+      case 'person-reset': if (!confirmTwice(el, 'Tap again to give them a new setup code (their old password stops working)')) return; api('/api/people/reset', { id }).then(a => { S.acct = a; render(); toast('New setup code made'); }).catch(e => toast(e.message)); return;
+      case 'person-remove': if (!confirmTwice(el, 'Tap again to remove their login')) return; api('/api/people/remove', { id }).then(a => { S.acct = a; render(); toast('Removed'); }).catch(e => toast(e.message)); return;
       case 'check-apps': refreshLinks(true).then(() => toast('Checked your apps')); return;
       case 'feed-ev': { const f = get('feeds', id); toast(`From ${f ? f.name || 'a linked calendar' : 'a linked calendar'}. Change it in that calendar.`); return; }
       case 'new-feed': { const used = feeds().map(f => f.color); return feedSheet({ id: uid(), name: '', url: '', color: COLORS.find(c => !used.includes(c)) || COLORS[2], on: true, created: Date.now() }, true); }
@@ -2361,6 +2448,20 @@
   });
   document.addEventListener('submit', ev => {
     const f = ev.target.closest('[data-form]'); if (!f) return;
+    if (['login', 'first-login'].includes(f.dataset.form)) { ev.preventDefault(); return doLogin(f); }
+    if (f.dataset.form === 'account') {
+      ev.preventDefault();
+      const v = n => (f.querySelector(`[name=${n}]`) || {}).value;
+      const body = { name: (v('name') || '').trim() }; if (v('password')) { body.password = v('password'); body.currentPassword = v('currentPassword') || ''; }
+      api('/api/me', body).then(a => { S.acct = a; S.me = a.user; persist(); render(); toast(body.password ? 'Saved. Use it to sign in on other devices.' : 'Saved'); }).catch(e => toast(e.message));
+      return;
+    }
+    if (f.dataset.form === 'add-person') {
+      ev.preventDefault();
+      const n = f.querySelector('input').value.trim(); if (!n) return;
+      api('/api/people', { name: n }).then(a => { S.acct = a; render(); toast(`Added ${n}. Give them the setup code.`); }).catch(e => toast(e.message));
+      return;
+    }
     ev.preventDefault();
     const q = f.q.value.trim(); if (!q) return;
     if (f.dataset.form === 'scan-code') {

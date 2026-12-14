@@ -716,3 +716,13 @@ label.btn { cursor: pointer; }
 .moodgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .moodgrid button { min-height: 52px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); font-size: 15px; font-weight: 650; }
 .moodgrid button.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+/* sign in */
+#login { position: fixed; inset: 0; z-index: 200; background: var(--bg); display: grid; place-items: center; padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)); overflow-y: auto; }
+#login[hidden] { display: none; }
+body.locked { overflow: hidden; }
+.login-card { width: min(420px, 100%); padding: 26px 22px 18px; }
+.login-card h2 { margin: 4px 0 6px; font-size: 22px; }
+.login-card p { margin: 0 0 18px; font-size: 14.5px; }
+.login-logo { font-size: 34px; }
+.login-card .linkbtn { display: block; margin: 12px auto 0; min-height: 40px; }
+.login-card .note:empty { display: none; }

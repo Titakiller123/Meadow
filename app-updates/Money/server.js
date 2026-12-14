@@ -722,8 +722,29 @@ function linkFromThisPcOnly(req) {
   const proxied = Object.keys(req.headers).some(h => h.startsWith('x-forwarded') || h.startsWith('tailscale-') || h.startsWith('cf-') || h === 'forwarded');
   return loop && !proxied;
 }
-function lifeLinkSummary() {
-  return withProfile(mainProfile(), () => {
+// Meadow asks for one person's summary: the main person by default, or ?person=<name> for anyone else.
+function findPerson(name) {
+  if (!name) return mainProfile();
+  const n = String(name).trim().toLowerCase();
+  return profiles.get(name) || [...profiles.values()].find(p => String(p.db.settings.name || '').trim().toLowerCase() === n) || null;
+}
+// Meadow sets up a Money Quest for someone it signs in (only programs on this PC can ask). Does nothing if they exist.
+function addPersonFromMeadow(name) {
+  name = str(name, 30);
+  if (!name) throw new HttpError(400, 'Give them a name');
+  const had = findPerson(name);
+  if (had) return { ok: true, id: had.id, created: false };
+  if (profiles.size >= MAX_PROFILES) throw new HttpError(400, 'That is the maximum number of people');
+  const id = newId(), p = { id, file: `profile-${id}.json`, db: defaultDb() };
+  p.db.settings.name = name;
+  profiles.set(id, p);
+  withProfile(p, save);
+  saveIndex();
+  return { ok: true, id, created: true };
+}
+function lifeLinkSummary(who = mainProfile()) {
+  const isMain = who === mainProfile();
+  return withProfile(who, () => {
     const s = db.settings, t = localDate(), sumOf = a => a.reduce((x, y) => x + (Number(y) || 0), 0);
     // wallet: the balance you entered, moved by everything logged after it (same rule as the app)
     let wallet = null;
@@ -760,7 +781,7 @@ function lifeLinkSummary() {
       pay: 0, wallet, today: t, nextPayday, dailyNeeds: perDay,
       bills: upcoming.filter(u => u.type === 'expense' && u.due < until).map(u => ({ name: u.name, due: u.due, amount: u.amount })),
       monthlyBills: sumOf(db.recurring.filter(r => r.type === 'expense').map(perMonth)), emergency: sumOf(db.vault.map(v => v.amount)),
-      debts: meadowDebts.debts, goals: [], buffer: s.planBuffer, savePct: s.planSavePct,
+      debts: isMain ? meadowDebts.debts : [], goals: [], buffer: s.planBuffer, savePct: s.planSavePct,
       usualPay: Math.max(0, ...db.recurring.filter(r => r.type === 'income' && !r.variable).map(r => +r.amount || 0)),
     });
     const ym = t.slice(0, 7);
@@ -768,7 +789,7 @@ function lifeLinkSummary() {
     const goals = db.goals.map(g => ({ name: g.name, emoji: g.emoji, saved: sumOf((g.deposits || []).map(d => d.amount)), target: g.target, deadline: g.deadline || null }))
       .filter(g => g.saved < g.target).slice(0, 5);
     return {
-      app: 'money-quest', at: new Date().toISOString(), name: s.name, currency: s.currency || '$',
+      app: 'money-quest', at: new Date().toISOString(), person: s.name, personId: who.id, main: isMain, name: s.name, currency: s.currency || '$',
       wallet, safeToSpend: plan ? plan.left : null, keepForBills: keep, nextPayday,
       setAside: plan ? { bills: plan.billTotal, everyday: plan.everyday, debtMinimums: plan.minTotal, buffer: plan.buffer } : null,
       month: { spent: monthSpent, budget: s.monthlyBudget || 0 },
@@ -816,7 +837,13 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/api/link/summary' && req.method === 'GET') {
     if (!linkFromThisPcOnly(req)) return send(res, 403, { error: 'Only apps on this PC can read this.' });
-    try { return send(res, 200, lifeLinkSummary()); } catch (e) { console.error(e); return send(res, 500, { error: 'Summary failed' }); }
+    const who = findPerson(url.searchParams.get('person'));
+    if (!who) return send(res, 404, { error: 'no-person' });
+    try { return send(res, 200, lifeLinkSummary(who)); } catch (e) { console.error(e); return send(res, 500, { error: 'Summary failed' }); }
+  }
+  if (p === '/api/link/person' && req.method === 'POST') {
+    if (!linkFromThisPcOnly(req)) return send(res, 403, { error: 'Only apps on this PC can do this.' });
+    try { return send(res, 200, addPersonFromMeadow((await readBody(req)).name)); } catch (e) { return send(res, e.status || 500, { error: e.message || 'Failed' }); }
   }
   try {
     const who = p.startsWith('/api/') ? resolveProfile(req) : null;
