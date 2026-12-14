@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const zlib = require('zlib');
+const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT) || 3200; // 3000 = Dice and Luck, 3100 = Money Quest
 const TS_PORT = 10000;                         // Tailscale Serve port (443 = Dice and Luck, 8443 = Money Quest)
@@ -14,6 +15,9 @@ const DATA_FILE = path.join(DATA_DIR, 'life.json');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const COLLECTIONS = ['tasks', 'events', 'lists', 'done', 'settings', 'feeds', 'apps', 'projects', 'debts', 'food', 'foodlog', 'recipes', 'products', 'meals'];
+// Everything is shared between the people who use Meadow (tasks, calendar, kitchen, projects…),
+// except these, which each person keeps for themselves: their settings, debts and calorie log.
+const PERSONAL = ['settings', 'debts', 'meals'];
 const KEEP_BACKUPS = 30;
 const TOMBSTONE_DAYS = 60;
 
@@ -45,6 +49,7 @@ function load() {
   db.items = db.items || {};
   for (const c of COLLECTIONS) db.items[c] = db.items[c] || {};
   db.rev = db.rev || 0;
+  db.personal = db.personal || {};
   prune();
 }
 
@@ -75,9 +80,18 @@ function backup() {
 // forget deleted items after 60 days
 function prune() {
   const cutoff = Date.now() - TOMBSTONE_DAYS * 864e5;
-  for (const c of COLLECTIONS) {
-    for (const [id, it] of Object.entries(db.items[c])) if (it.deleted && (it.updatedAt || 0) < cutoff) delete db.items[c][id];
+  const buckets = [...COLLECTIONS.map(c => db.items[c]), ...Object.values(db.personal || {}).flatMap(p => Object.values(p))];
+  for (const b of buckets) {
+    for (const [id, it] of Object.entries(b)) if (it.deleted && (it.updatedAt || 0) < cutoff) delete b[id];
   }
+}
+
+// Where an item lives for this person. The first person ("main") keeps their personal things where they
+// always were; everyone else gets their own copy of settings, debts and meals in db.personal.
+function bucket(coll, user) {
+  if (!PERSONAL.includes(coll) || !user || user.id === 'main') return db.items[coll];
+  const mine = db.personal[user.id] = db.personal[user.id] || {};
+  return mine[coll] = mine[coll] || {};
 }
 
 // ---------- sync ----------
@@ -93,26 +107,26 @@ function cleanItem(it) {
   return out;
 }
 
-function sync(body) {
+function sync(body, user) {
   const changes = Array.isArray(body.changes) ? body.changes.slice(0, 5000) : [];
   let applied = 0;
   for (const ch of changes) {
     if (!ch || !COLLECTIONS.includes(ch.coll)) continue;
     const it = cleanItem(ch.item);
     if (!it) continue;
-    const cur = db.items[ch.coll][it.id];
+    const b = bucket(ch.coll, user), cur = b[it.id];
     if (cur && (cur.updatedAt || 0) > it.updatedAt) continue; // we already have a newer version
     it._rev = ++db.rev;
-    db.items[ch.coll][it.id] = it;
+    b[it.id] = it;
     applied++;
   }
   if (applied) save();
   const since = Number(body.since) || 0;
   const out = [];
   for (const c of COLLECTIONS) {
-    for (const it of Object.values(db.items[c])) if (it._rev > since) out.push({ coll: c, item: it });
+    for (const it of Object.values(bucket(c, user))) if (it._rev > since) out.push({ coll: c, item: it });
   }
-  return { rev: db.rev, changes: out, full: since === 0 };
+  return { rev: db.rev, changes: out, full: since === 0, user: publicUser(user) };
 }
 
 // ---------- links to your other apps (read-only) ----------
@@ -560,6 +574,240 @@ function sendJson(req, res, status, obj) {
   res.end(buf);
 }
 
+// ---------- people and logins ----------
+// data/users.json holds who can sign in. Passwords are never stored, only a salted scrypt hash.
+// A signed-in device keeps a random token in an HttpOnly cookie; only a hash of it is saved.
+// "main" is the person who set Meadow up; all the data that was here before logins belongs to them.
+// Someone new gets a one-time setup code (shown to main in Settings) to pick their own password.
+// While nobody else has finished setting up, Meadow works like it always did: every device is main.
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const COOKIE = 'meadow_session';
+const SESSION_DAYS = 400;
+let users = { list: [] };
+const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
+const newCode = () => String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+const newUserId = () => 'u' + crypto.randomBytes(5).toString('hex');
+function loadUsers() {
+  let fresh = false;
+  try { users = readJson(USERS_FILE); } catch { fresh = !fs.existsSync(USERS_FILE); }
+  users.list = Array.isArray(users.list) ? users.list : [];
+  if (!users.list.some(u => u.id === 'main')) users.list.unshift({ id: 'main', name: '', created: Date.now(), sessions: [] });
+  // first start with logins: get a login ready for Ubba
+  if (fresh && !users.list.some(u => u.id !== 'main')) users.list.push({ id: newUserId(), name: 'Ubba', setupCode: newCode(), created: Date.now(), sessions: [] });
+  for (const u of users.list) u.sessions = Array.isArray(u.sessions) ? u.sessions : [];
+  saveUsersNow();
+}
+function saveUsersNow() { try { writeJson(USERS_FILE, users); } catch (e) { console.error('  could not save users.json', e.message); } }
+let usersTimer = null;
+const saveUsers = () => { clearTimeout(usersTimer); usersTimer = setTimeout(saveUsersNow, 500); };
+const mainUser = () => users.list.find(u => u.id === 'main');
+const byName = name => { const n = String(name || '').trim().toLowerCase(); return n ? users.list.find(u => (u.name || '').toLowerCase() === n) : null; };
+const sharing = () => users.list.some(u => u.id !== 'main' && u.hash); // someone else has set up their login
+const displayName = u => u.name || (u.id === 'main' ? 'You' : 'Someone');
+function publicUser(u) { return u ? { id: u.id, name: u.name || '', main: u.id === 'main', hasPassword: !!u.hash } : null; }
+function validName(n) {
+  n = String(n || '').trim();
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{1,23}$/u.test(n)) throw Object.assign(new Error('Usernames are 2 to 24 letters or numbers'), { status: 400 });
+  return n;
+}
+function validPw(pw) {
+  if (typeof pw !== 'string' || pw.length < 4 || pw.length > 200) throw Object.assign(new Error('Passwords need at least 4 characters'), { status: 400 });
+  return pw;
+}
+function cookieToken(req) {
+  const m = (req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([a-f0-9]{64})`));
+  return m ? m[1] : null;
+}
+// came straight from this PC (not through Tailscale or another proxy)
+function fromThisPc(req) {
+  const loop = /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '');
+  const proxied = Object.keys(req.headers).some(h => h.startsWith('x-forwarded') || h.startsWith('tailscale-') || h.startsWith('cf-') || h === 'forwarded');
+  return loop && !proxied;
+}
+function setCookie(req, res, token, maxAge) {
+  const secure = /^https/.test(req.headers['x-forwarded-proto'] || '') ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`);
+}
+function startSession(req, res, u) {
+  const token = crypto.randomBytes(32).toString('hex'), now = Date.now();
+  u.sessions = u.sessions.filter(s => s.seen > now - SESSION_DAYS * 864e5).slice(-20);
+  u.sessions.push({ hash: sha(token), created: now, seen: now });
+  setCookie(req, res, token, SESSION_DAYS * 86400);
+  saveUsers();
+}
+// Who is this device? Returns the user, or null when it needs to sign in.
+function whoIs(req, res) {
+  const t = cookieToken(req), now = Date.now();
+  if (t) {
+    const h = sha(t);
+    for (const u of users.list) {
+      const s = u.sessions.find(x => x.hash === h && x.seen > now - SESSION_DAYS * 864e5);
+      if (s) {
+        if (now - s.seen > 864e5) { s.seen = now; setCookie(req, res, t, SESSION_DAYS * 86400); saveUsers(); } // stays signed in while used
+        return u;
+      }
+    }
+  }
+  const main = mainUser();
+  // Nobody else has signed in yet: like before, a device that already had Meadow is main (and gets a
+  // session for later). A brand-new device gets the sign-in screen, so a new person starts with their own login.
+  const known = req.headers['x-meadow-known'] === '1' || users.list.length === 1;
+  if (!sharing() && known) { if (res) startSession(req, res, main); return main; }
+  // on the PC itself, main can always get in until they pick a password
+  if (!main.hash && fromThisPc(req)) { if (res) startSession(req, res, main); return main; }
+  return null;
+}
+// slow down guessing: 5 wrong tries from a device locks it out for a while, 20 from anywhere locks everyone for 10 minutes
+const tries = new Map(); let allFails = [];
+function clientIp(req) {
+  const direct = req.socket.remoteAddress || '', fwd = req.headers['x-forwarded-for'];
+  return /^(::1|127\.|::ffff:127\.)/.test(direct) && fwd ? String(fwd).split(',')[0].trim() : direct;
+}
+function guard(req) {
+  const a = tries.get(clientIp(req)), now = Date.now();
+  allFails = allFails.filter(x => x > now - 6e5);
+  if ((a && a.until > now) || allFails.length >= 20) {
+    const wait = a && a.until > now ? Math.ceil((a.until - now) / 1000) : 600;
+    throw Object.assign(new Error(`Too many wrong tries. Try again in ${wait > 90 ? Math.ceil(wait / 60) + ' minutes' : wait + ' seconds'}.`), { status: 429 });
+  }
+}
+function failed(req, msg) {
+  const ip = clientIp(req), a = tries.get(ip) || { n: 0, until: 0 };
+  a.n++; allFails.push(Date.now());
+  if (a.n >= 5) a.until = Date.now() + Math.min(900, 30 * (a.n - 4)) * 1000;
+  tries.set(ip, a);
+  throw Object.assign(new Error(msg), { status: 401 });
+}
+function checkPw(u, pw) {
+  if (!u || !u.hash || typeof pw !== 'string') return false;
+  const a = Buffer.from(hashPw(pw, u.salt), 'hex'), b = Buffer.from(u.hash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function setPw(u, pw) { u.salt = crypto.randomBytes(16).toString('hex'); u.hash = hashPw(validPw(pw), u.salt); }
+function peopleFor(me) {
+  return users.list.map(u => ({
+    id: u.id, name: u.name || '', main: u.id === 'main', ready: !!u.hash || u.id === 'main', me: u.id === me.id,
+    setupCode: me.id === 'main' && !u.hash && u.setupCode ? u.setupCode : undefined,
+  }));
+}
+function account(me) { return { user: publicUser(me), people: peopleFor(me), sharing: sharing() }; }
+
+function login(b, req, res) {
+  guard(req);
+  const u = byName(b.name);
+  if (!checkPw(u, b.password)) failed(req, 'That username and password don\'t match');
+  tries.delete(clientIp(req));
+  startSession(req, res, u);
+  return account(u);
+}
+// first sign-in for someone new: their username, the setup code and the password they want
+function firstLogin(b, req, res) {
+  guard(req);
+  const u = byName(b.name), code = String(b.code || '').replace(/\D/g, '');
+  if (!u || u.hash || !u.setupCode || code !== u.setupCode) failed(req, 'That username and setup code don\'t match');
+  validPw(b.password);
+  setPw(u, b.password); delete u.setupCode;
+  tries.delete(clientIp(req));
+  // their own greeting name, so Home says hi to them
+  const s = bucket('settings', u);
+  if (!s.main) { s.main = { id: 'main', name: u.name, updatedAt: Date.now(), _rev: ++db.rev }; save(); }
+  startSession(req, res, u);
+  moneyPerson(u).catch(() => {});
+  return account(u);
+}
+function logout(req, res) {
+  const t = cookieToken(req);
+  if (t) { const h = sha(t); for (const u of users.list) u.sessions = u.sessions.filter(s => s.hash !== h); saveUsers(); }
+  setCookie(req, res, '', 0);
+  return { ok: true };
+}
+// change your own username or password
+function changeAccount(me, b, req, res) {
+  if (b.name !== undefined && String(b.name).trim() !== (me.name || '')) {
+    const n = validName(b.name), other = byName(n);
+    if (other && other !== me) throw Object.assign(new Error('Someone already has that username'), { status: 400 });
+    me.name = n;
+  }
+  if (b.password) {
+    if (me.hash) { guard(req); if (!checkPw(me, b.currentPassword)) failed(req, 'Your current password is wrong'); }
+    setPw(me, b.password);
+    // sign out every other device, keep this one
+    me.sessions = []; startSession(req, res, me);
+  }
+  if (me.id === 'main' && !me.name && me.hash) throw Object.assign(new Error('Pick a username too'), { status: 400 });
+  saveUsers();
+  return account(me);
+}
+// main adds someone, or gives someone a new setup code when they forgot their password
+function addPerson(me, b) {
+  if (me.id !== 'main') throw Object.assign(new Error('Only ' + displayName(mainUser()) + ' can add people'), { status: 403 });
+  const n = validName(b.name);
+  if (byName(n)) throw Object.assign(new Error('Someone already has that username'), { status: 400 });
+  if (users.list.length >= 8) throw Object.assign(new Error('That is the most people Meadow can have'), { status: 400 });
+  users.list.push({ id: newUserId(), name: n, setupCode: newCode(), created: Date.now(), sessions: [] });
+  saveUsers();
+  return account(me);
+}
+function resetPerson(me, b) {
+  if (me.id !== 'main') throw Object.assign(new Error('Only ' + displayName(mainUser()) + ' can do this'), { status: 403 });
+  const u = users.list.find(x => x.id === b.id && x.id !== 'main');
+  if (!u) throw Object.assign(new Error('Not found'), { status: 404 });
+  delete u.hash; delete u.salt; u.sessions = []; u.setupCode = newCode();
+  saveUsers();
+  return account(me);
+}
+function removePerson(me, b) {
+  if (me.id !== 'main') throw Object.assign(new Error('Only ' + displayName(mainUser()) + ' can do this'), { status: 403 });
+  const i = users.list.findIndex(x => x.id === b.id && x.id !== 'main');
+  if (i < 0) throw Object.assign(new Error('Not found'), { status: 404 });
+  users.list.splice(i, 1); // their personal settings, debts and meals stay in life.json, in case they come back
+  saveUsers();
+  return account(me);
+}
+
+// ---------- each person's own Money Quest ----------
+// main sees the main Money Quest person. Anyone else sees the Money Quest person with their username;
+// Meadow asks Money Quest to set that person up the first time. Money Quest has to say whose summary
+// it sent, so nobody ever sees someone else's money.
+const moneyCache = {};
+function postJson(url, obj) {
+  return new Promise(resolve => {
+    const body = Buffer.from(JSON.stringify(obj));
+    const req = http.request(url, { method: 'POST', timeout: 3000, headers: { 'Content-Type': 'application/json', 'Content-Length': body.length } }, res => {
+      const chunks = []; res.on('data', c => chunks.push(c));
+      res.on('end', () => { try { resolve({ status: res.statusCode, data: JSON.parse(Buffer.concat(chunks).toString('utf8')) }); } catch { resolve({ status: res.statusCode }); } });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', () => resolve({ error: 'offline' }));
+    req.end(body);
+  });
+}
+async function moneyPerson(u) {
+  if (!u.name) return { ok: false, error: 'no-name', at: null, data: null };
+  const prev = moneyCache[u.id] || { ok: false, at: null, data: null };
+  if (prev.checked && Date.now() - prev.checked < 15000) return prev;
+  // once found, Meadow remembers which Money Quest person it is, so changing a username doesn't lose it
+  const url = 'http://127.0.0.1:3100/api/link/summary?person=' + encodeURIComponent(u.moneyId || u.name);
+  let r = await fetchJson(url);
+  if (r.error === 'needs-update' && !prev.created) {
+    // 404: Money Quest doesn't know this person yet (or is an older version without people links)
+    const made = await postJson('http://127.0.0.1:3100/api/link/person', { name: u.name });
+    if (made.data && made.data.ok) { prev.created = true; r = await fetchJson(url); }
+  }
+  const mine = r.data && r.data.main !== true && r.data.personId && (u.moneyId ? r.data.personId === u.moneyId : String(r.data.person || '').toLowerCase() === u.name.toLowerCase());
+  if (mine && !u.moneyId) { u.moneyId = r.data.personId; saveUsers(); }
+  const out = mine ? { ok: true, at: Date.now(), data: r.data } : { ok: false, error: r.data ? 'needs-update' : r.error, at: prev.at, data: prev.data };
+  out.checked = Date.now(); out.created = prev.created;
+  return moneyCache[u.id] = out;
+}
+async function linksFor(u, force) {
+  const all = await links(force);
+  if (u.id === 'main') return all;
+  const m = await moneyPerson(u);
+  return { ...all, money: { ok: m.ok, error: m.error, at: m.at, data: m.data } };
+}
+
 let tsHost = null; // this PC's Tailscale name, for the phone's secure (https) address
 const server = http.createServer(async (req, res) => {
   // This app is private. If Tailscale Funnel (public internet) is ever switched on for it, refuse.
@@ -581,15 +829,30 @@ const server = http.createServer(async (req, res) => {
         .map(d => ({ name: String(d.name || 'Debt').slice(0, 60), balance: +d.balance || 0, apr: +d.apr || 0, min: +d.min || 0, dueDay: +d.dueDay || null }));
       return sendJson(req, res, 200, { app: 'meadow', debts });
     }
-    if (p === '/api/links' && req.method === 'GET') return sendJson(req, res, 200, await links(url.searchParams.has('force')));
+    // signing in
+    if (p === '/api/login' && req.method === 'POST') return sendJson(req, res, 200, login(await readBody(req), req, res));
+    if (p === '/api/first-login' && req.method === 'POST') return sendJson(req, res, 200, firstLogin(await readBody(req), req, res));
+    if (p === '/api/logout' && req.method === 'POST') return sendJson(req, res, 200, logout(req, res));
+    // everything below needs to know who you are
+    const me = p.startsWith('/api/') ? whoIs(req, res) : null;
+    if (p.startsWith('/api/') && !me) return sendJson(req, res, 401, { error: 'login', login: true });
+    if (p === '/api/me' && req.method === 'GET') return sendJson(req, res, 200, account(me));
+    if (p === '/api/me' && req.method === 'POST') return sendJson(req, res, 200, changeAccount(me, await readBody(req), req, res));
+    if (p === '/api/people' && req.method === 'POST') return sendJson(req, res, 200, addPerson(me, await readBody(req)));
+    if (p === '/api/people/reset' && req.method === 'POST') return sendJson(req, res, 200, resetPerson(me, await readBody(req)));
+    if (p === '/api/people/remove' && req.method === 'POST') return sendJson(req, res, 200, removePerson(me, await readBody(req)));
+    if (p === '/api/links' && req.method === 'GET') return sendJson(req, res, 200, await linksFor(me, url.searchParams.has('force')));
     if (p === '/api/calendars' && req.method === 'GET') return sendJson(req, res, 200, await calendars(url.searchParams.has('force')));
-    if (p === '/api/sync' && req.method === 'POST') return sendJson(req, res, 200, sync(await readBody(req)));
+    if (p === '/api/sync' && req.method === 'POST') return sendJson(req, res, 200, sync(await readBody(req), me));
     if (p === '/api/food/barcode' && req.method === 'GET') return sendJson(req, res, 200, await barcode(String(url.searchParams.get('code') || '').trim()));
     if (p === '/api/food/ideas' && req.method === 'GET') return sendJson(req, res, 200, await ideas(String(url.searchParams.get('i') || '')));
     if (p === '/api/food/idea' && req.method === 'GET') return sendJson(req, res, 200, await idea(String(url.searchParams.get('id') || '').trim()));
     if (p === '/api/export' && req.method === 'GET') {
+      // everything shared, plus your own settings, debts and meals (never anyone else's)
+      const mine = { version: db.version, rev: db.rev, exported: new Date().toISOString(), person: displayName(me), items: {} };
+      for (const c of COLLECTIONS) mine.items[c] = bucket(c, me);
       res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="meadow-backup.json"' });
-      return res.end(JSON.stringify(db, null, 2));
+      return res.end(JSON.stringify(mine, null, 2));
     }
     if (p.startsWith('/api/')) return sendJson(req, res, 404, { error: 'Not found' });
 
@@ -610,6 +873,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 load();
+loadUsers();
 setInterval(prune, 864e5);
 // keep the other apps and calendars fresh in the background, so your phone always gets recent info
 setInterval(() => links(true).catch(() => {}), 60000);
@@ -634,6 +898,8 @@ server.listen(PORT, '0.0.0.0', () => {
     tsHost = host;
     if (host) console.log(`\n  On your iPhone:    https://${host}:${TS_PORT}   (needs the Tailscale app, same account)`);
     else console.log('\n  (Tailscale not found, so the app is only reachable on this PC and your Wi-Fi.)');
-    console.log('\n  Data is saved in data\\life.json\n');
+    console.log('\n  Data is saved in data\\life.json');
+    for (const u of users.list) if (!u.hash && u.setupCode) console.log(`  ${u.name} can sign in for the first time with setup code ${u.setupCode}`);
+    console.log('');
   });
 });
