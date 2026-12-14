@@ -1101,6 +1101,7 @@
   const ingName = k => String(k).split('|')[0];
   // rank recipes: how much of it you have, and how many soon-to-expire things it uses up
   function recipeMatches() {
+    const picked = pickedMoods();
     const items = food().filter(f => !(daysLeft(f) < 0)), list = [...RECIPES, ...recipesMine().map(r => ({ ...r, mine: true, need: (r.ingredients || []).map(x => x.toLowerCase()), opt: [] }))];
     return list.map(r => {
       const needHave = r.need.filter(k => has(items, k)), optHave = r.opt.filter(k => has(items, k));
@@ -1110,8 +1111,9 @@
       const ok = r.need.length ? needHave.length / r.need.length : Math.min(1, optHave.length / (r.min || 2));
       const can = missing.length === 0 && (r.need.length || optHave.length >= (r.min || 2));
       const soonest = Math.min(99, ...used.map(f => daysLeft(f) ?? 99));
-      const score = (can ? 1000 : 0) + urgent.length * 100 + optHave.length * 10 - soonest;
-      return { r, used, urgent, missing, ok, score, can };
+      const moods = recipeMoods(r), moodHit = picked.length > 0 && moods.some(x => picked.includes(x));
+      const score = (moodHit ? 5000 : 0) + (can ? 1000 : 0) + urgent.length * 100 + optHave.length * 10 - soonest;
+      return { r, used, urgent, missing, ok, score, can, moods, moodHit };
     }).filter(m => m.used.length && m.missing.length <= 1).sort((a, b) => b.score - a.score);
   }
   function foodRow(f, i) {
@@ -1157,7 +1159,8 @@
         </section>
         <div>
           <section class="panel">${panelHead('book', 'Cook with what you have', `<button class="linkbtn" data-act="new-recipe">${ic('plus', 's')}My recipe</button>`, 'accent')}
-            ${matches.length ? matches.slice(0, 6).map((m, i) => `<button class="recipe ${i ? '' : 'first'}" data-act="open-recipe" data-id="${m.r.id}"><span class="lt"><b>${esc(m.r.name)}${m.r.mine ? ' <span class="tag">mine</span>' : ''}</b><span>${m.can ? `<span class="okk">You have it all</span>` : `Missing ${esc(m.missing.join(', '))}`} · ${m.r.mins} min</span>${m.urgent.length ? `<span class="uses">Uses up ${esc(m.urgent.map(f => f.name).join(', '))}</span>` : ''}</span><span class="have num">${m.used.length}<small>yours</small></span></button>`).join('')
+            ${moodBar(matches)}
+            ${matches.length ? matches.slice(0, 6).map((m, i) => `<button class="recipe ${i ? '' : 'first'}" data-act="open-recipe" data-id="${m.r.id}"><span class="lt"><b>${esc(m.r.name)}${m.r.mine ? ' <span class="tag">mine</span>' : ''}</b><span>${m.can ? `<span class="okk">You have it all</span>` : `Missing ${esc(m.missing.join(', '))}`} · ${m.r.mins} min</span>${m.urgent.length ? `<span class="uses">Uses up ${esc(m.urgent.map(f => f.name).join(', '))}</span>` : ''}<span class="moodtags">${m.moods.map(x => `<i class="${pickedMoods().includes(x) ? 'on' : ''}">${esc(moodLabel(x))}</i>`).join('')}</span></span><span class="have num">${m.used.length}<small>yours</small></span></button>`).join('')
               : '<div class="empty">Add some food and recipes that use it show up here, with the ones that use up expiring things first.</div>'}
           </section>
           ${lowPanel()}
@@ -1549,6 +1552,47 @@
     setTimeout(() => { const i = document.querySelector('[data-form=quick-meal] input'); if (i) i.focus(); }, 0);
   }
 
+
+  // ---------- Mood tags: what you feel like eating ----------
+  const MOODS = [['quick', 'Quick'], ['comfort', 'Comfort food'], ['healthy', 'Healthy'], ['hearty', 'Hearty'], ['light', 'Light'], ['cozy', 'Cozy'], ['spicy', 'Spicy'], ['sweet', 'Sweet tooth'], ['lazy', 'Lazy day']];
+  const MOOD_OF = {
+    'r-omelette': ['quick', 'light', 'healthy'], 'r-friedrice': ['quick', 'comfort', 'lazy'], 'r-pasta-tomato': ['comfort', 'quick'], 'r-quesadilla': ['quick', 'lazy', 'comfort'],
+    'r-stirfry': ['healthy', 'quick'], 'r-soup': ['cozy', 'healthy'], 'r-salad': ['light', 'healthy'], 'r-smoothie': ['light', 'healthy', 'quick'], 'r-bananabread': ['sweet', 'cozy'],
+    'r-frittata': ['hearty', 'healthy'], 'r-curry': ['spicy', 'cozy', 'hearty'], 'r-tacos': ['spicy', 'comfort'], 'r-grilledcheese': ['comfort', 'lazy', 'quick'], 'r-frenchtoast': ['sweet', 'comfort'],
+    'r-pancakes': ['sweet', 'cozy'], 'r-roastveg': ['healthy', 'lazy'], 'r-chickenrice': ['healthy', 'hearty'], 'r-pastabake': ['comfort', 'hearty'], 'r-hash': ['hearty', 'comfort'],
+    'r-wraps': ['quick', 'light'], 'r-yogurtbowl': ['light', 'healthy', 'quick'], 'r-noodles': ['quick', 'comfort'], 'r-beanchili': ['spicy', 'hearty', 'cozy'], 'r-applecrumble': ['sweet', 'cozy'],
+    'r-bolognese': ['comfort', 'hearty'], 'r-oats': ['quick', 'healthy', 'lazy'], 'r-chickensoup': ['cozy', 'comfort'], 'r-tunamelt': ['comfort', 'quick'], 'r-bakedpotato': ['cozy', 'lazy', 'hearty'],
+    'r-shakshuka': ['spicy', 'healthy'], 'r-salmon': ['healthy', 'light'], 'r-burritobowl': ['hearty', 'spicy'], 'r-sandwich': ['quick', 'lazy', 'light'], 'r-maccheese': ['comfort', 'cozy'], 'r-steakveg': ['hearty'],
+  };
+  const allMoods = () => [...MOODS, ...(settings().customMoods || [])];
+  const moodLabel = k => (allMoods().find(x => x[0] === k) || [k, k.replace(/^m-/, '').replace(/-/g, ' ')])[1];
+  // a recipe always has at least one mood: your own tags win, then the built-in ones, then a guess from the time
+  function recipeMoods(r) {
+    if (!r) return ['comfort'];
+    const own = r.mine || r.ingredients ? r.moods : (settings().recipeMoods || {})[r.id];
+    if (own && own.length) return own;
+    if (MOOD_OF[r.id]) return MOOD_OF[r.id];
+    return [r.mins && r.mins <= 15 ? 'quick' : 'comfort'];
+  }
+  // the moods you picked stay on this phone
+  const pickedMoods = () => { try { return JSON.parse(localStorage.getItem('meadow-moods') || '[]'); } catch { return []; } };
+  const setPicked = list => { try { localStorage.setItem('meadow-moods', JSON.stringify([...new Set(list)])); } catch {} };
+  function moodBar(matches) {
+    const ps = pickedMoods(), hits = matches.filter(m => m.moodHit).length;
+    return `<button class="moodbtn" data-act="mood-pick">${ic('plus', 'm')}<span>${ps.length ? 'Change mood' : 'Add a mood tag'}<small>${ps.length ? 'Recipes that fit your mood come first' : 'What do you feel like? Matching recipes come first'}</small></span></button>
+      ${ps.length ? `<div class="moodpicked">${ps.map(k => `<button class="chip on" data-act="mood-toggle" data-id="${esc(k)}" aria-label="Remove ${esc(moodLabel(k))}">${esc(moodLabel(k))} ${ic('x', 's')}</button>`).join('')}</div>${hits ? '' : `<div class="note" style="margin:0 0 6px">Nothing ${esc(ps.map(moodLabel).join(' or ').toLowerCase())} with what you have right now. Here are the best other ones.</div>`}` : ''}`;
+  }
+  function moodSheet() {
+    const ps = pickedMoods();
+    openSheet(`
+      <h3>What are you in the mood for?</h3>
+      <p class="muted" style="margin:-8px 0 12px">Pick one or more. Recipes with these tags jump to the top, still ranked by what you have and what expires first.</p>
+      <div class="moodgrid">${allMoods().map(([k, n]) => `<button type="button" data-act="mood-toggle" data-id="${esc(k)}" class="${ps.includes(k) ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
+      <form class="quick" data-form="new-mood" style="margin-top:14px"><label class="sr" for="nmood">New mood</label><input id="nmood" name="q" placeholder="Make your own, e.g. Game night" autocomplete="off" maxlength="24"><button>Add</button></form>
+      <div class="btnrow">${ps.length ? '<button class="btn" data-act="mood-clear">Clear</button>' : ''}<button class="btn solid" data-act="close">Done</button></div>
+    `, { kind: 'mood' });
+  }
+  const rmoodChips = r => { const cur = recipeMoods(r); return allMoods().map(([k, n]) => `<button type="button" data-act="rmood" data-id="${esc(k)}" class="${cur.includes(k) ? 'on' : ''}">${esc(n)}</button>`).join(''); };
 
   // ---------- Running low: restock ideas from what you actually use ----------
   // "Eggs!" -> "egg", "Tomatoes" -> "tomato"
@@ -2060,8 +2104,9 @@
       <ul class="ingr">${r.need.map(k => line(k, true)).join('')}${opt.map(k => line(k, false)).join('')}</ul>
       ${r.opt.filter(k => !has(items, k)).length ? `<p class="note">Also works with: ${esc(r.opt.filter(k => !has(items, k)).map(k => k.replace(/\|/g, ' or ')).join(', '))}</p>` : ''}
       ${r.steps ? `<div class="field" style="margin-top:12px"><span class="lbl">How</span><p style="margin:0;line-height:1.55">${esc(r.steps)}</p></div>` : ''}
+      <div class="field" style="margin-top:12px"><span class="lbl">Mood tags <small class="muted">(tap to add or remove, it always keeps one)</small></span><div class="minichips" id="rmoods">${rmoodChips(r)}</div></div>
       <div class="btnrow">${r.mine ? `<button class="btn danger" data-act="delete-recipe" data-id="${r.id}">Delete</button>` : ''}${m.missing.length ? `<button class="btn" data-act="shop-missing" data-id="${r.id}">${ic('cart', 's')}Add missing to shopping</button>` : ''}<button class="btn solid" data-act="close">Close</button></div>
-    `, { kind: 'recipe', recipe: r.id });
+    `, { kind: 'recipe', recipe: r.id, mine: !!get('recipes', r.id) });
   }
   function myRecipeSheet() {
     openSheet(`
@@ -2070,6 +2115,7 @@
       <div class="field"><label for="r-mins">Minutes</label><input id="r-mins" class="inp num" name="mins" inputmode="numeric" placeholder="30"></div>
       <div class="field"><label for="r-ing">Main ingredients, one per line</label><textarea id="r-ing" class="inp" name="ingredients" placeholder="chicken&#10;carrot&#10;onion"></textarea></div>
       <div class="field"><label for="r-steps">How to make it</label><textarea id="r-steps" class="inp" name="steps"></textarea></div>
+      <div class="field"><span class="lbl">Mood <small class="muted">(at least one)</small></span><div class="minichips" data-pickmany="moods">${allMoods().map(([k, n]) => `<button type="button" data-act="toggle-on" data-v="${esc(k)}" class="${k === 'comfort' ? 'on' : ''}">${esc(n)}</button>`).join('')}</div></div>
       <div class="btnrow"><button class="btn" data-act="close">Cancel</button><button class="btn solid" data-act="save-recipe">Save</button></div>
     `, { kind: 'myrecipe' });
     setTimeout(() => $('#sheet [name=name]').focus(), 80);
@@ -2307,6 +2353,18 @@
       case 'toss-food': { const f = get('food', id); if (f) finishFood(f, 'wasted'); return; }
       case 'food-filter': foodFilter = id; if (tab !== 'kitchen') { tab = 'kitchen'; history.replaceState(null, '', '#kitchen'); } return render();
       case 'open-recipe': return recipeSheet(id);
+      case 'toggle-on': el.classList.toggle('on'); return;
+      case 'mood-pick': return moodSheet();
+      case 'mood-toggle': { const ps = pickedMoods(), on = !ps.includes(id); setPicked(on ? [...ps, id] : ps.filter(x => x !== id)); if (sheetState && sheetState.kind === 'mood') el.classList.toggle('on', on); return render(); }
+      case 'mood-clear': setPicked([]); if (sheetState && sheetState.kind === 'mood') moodSheet(); return render();
+      case 'rmood': {
+        const rid = sheetState && sheetState.recipe; if (!rid) return;
+        const cur = recipeMoods(sheetState.mine ? get('recipes', rid) : RECIPES.find(r => r.id === rid)), on = !cur.includes(id), next = on ? [...cur, id] : cur.filter(x => x !== id);
+        if (!next.length) { toast('A recipe always keeps at least one mood'); return; }
+        if (sheetState.mine) { const r = get('recipes', rid); if (r) put('recipes', { ...r, moods: next }); }
+        else { const all = { ...(settings().recipeMoods || {}) }; all[rid] = next; setSetting('recipeMoods', all); }
+        const box = $('#rmoods'); if (box) box.innerHTML = rmoodChips(sheetState.mine ? get('recipes', rid) : RECIPES.find(r => r.id === rid)); return;
+      }
       case 'scan': return scanSheet(id || 'kitchen');
       case 'cam-retry': return startCam();
       case 'food-view': foodView = id; try { localStorage.setItem('meadow-foodview', id); } catch {} return render();
@@ -2352,7 +2410,9 @@
       case 'save-recipe': {
         const p = $('#sheet .panel-s'), name = p.querySelector('[name=name]').value.trim(); if (!name) return p.querySelector('[name=name]').focus();
         const ingredients = p.querySelector('[name=ingredients]').value.split(/\n|,/).map(x => x.trim()).filter(Boolean);
-        put('recipes', { id: uid(), name, mins: parseInt(p.querySelector('[name=mins]').value) || 0, ingredients, steps: p.querySelector('[name=steps]').value.trim(), created: Date.now() }); closeSheet(); toast(`Saved ${name}`); return;
+        const moods = [...p.querySelectorAll('[data-pickmany=moods] .on')].map(b => b.dataset.v);
+        if (!moods.length) { toast('Pick at least one mood so it can be matched'); return; }
+        put('recipes', { id: uid(), name, mins: parseInt(p.querySelector('[name=mins]').value) || 0, ingredients, steps: p.querySelector('[name=steps]').value.trim(), moods, created: Date.now() }); closeSheet(); toast(`Saved ${name}`); return;
       }
       case 'delete-recipe': { const r = get('recipes', id); if (r) { del('recipes', id); closeSheet(); toast(`Deleted ${r.name}`, () => put('recipes', r)); } return; }
       case 'shop-missing': { const m = recipeMatches().find(x => x.r.id === id); const miss = m ? m.missing : []; miss.forEach(k => buyTask(k)); closeSheet(); toast(miss.length ? `Added ${miss.length} item${miss.length === 1 ? '' : 's'} to your tasks` : 'Nothing missing'); return; }
@@ -2410,6 +2470,12 @@
       return gotCode(MeadowScan.normal(code));
     }
     if (f.dataset.form === 'quick-meal') return quickMeal(q, f);
+    if (f.dataset.form === 'new-mood') {
+      const label = q.replace(/\s+/g, ' ').slice(0, 24).replace(/^./, c => c.toUpperCase()), key = 'm-' + label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      if (!allMoods().some(([k]) => k === key)) setSetting('customMoods', [...(settings().customMoods || []), [key, label]]);
+      if (!pickedMoods().includes(key)) setPicked([...pickedMoods(), key]);
+      f.q.value = ''; moodSheet(); render(); toast(`Added the ${label} mood. Tag recipes with it from their page.`); return;
+    }
     if (f.dataset.form === 'quick-food') {
       let t = q.replace(/\s+(exp|expires|by|until)$/i, ''); const pq = parseQuick(t); t = pq.title.replace(/\s+(exp|expires|by|until)$/i, '');
       let qty = '', unit = 'pcs';
