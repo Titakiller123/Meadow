@@ -560,6 +560,7 @@ function sendJson(req, res, status, obj) {
   res.end(buf);
 }
 
+let tsHost = null; // this PC's Tailscale name, for the phone's secure (https) address
 const server = http.createServer(async (req, res) => {
   // This app is private. If Tailscale Funnel (public internet) is ever switched on for it, refuse.
   if (req.headers['tailscale-funnel-request'] && process.env.ALLOW_PUBLIC !== '1') {
@@ -570,7 +571,7 @@ const server = http.createServer(async (req, res) => {
   let p;
   try { p = decodeURIComponent(url.pathname); } catch { p = '/'; }
   try {
-    if (p === '/api/ping') return sendJson(req, res, 200, { ok: true, app: 'meadow', rev: db.rev });
+    if (p === '/api/ping') return sendJson(req, res, 200, { ok: true, app: 'meadow', rev: db.rev, secureUrl: tsHost ? `https://${tsHost}:${TS_PORT}` : null });
     // your debts, for Money Quest's paycheque plan. Only programs on this PC can read it.
     if (p === '/api/link/debts' && req.method === 'GET') {
       const loop = /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '');
@@ -630,6 +631,7 @@ server.listen(PORT, '0.0.0.0', () => {
   require('child_process').execFile('tailscale', ['status', '--json'], { timeout: 4000, windowsHide: true }, (err, out) => {
     let host = null;
     try { host = JSON.parse(out).Self.DNSName.replace(/\.$/, ''); } catch {}
+    tsHost = host;
     if (host) console.log(`\n  On your iPhone:    https://${host}:${TS_PORT}   (needs the Tailscale app, same account)`);
     else console.log('\n  (Tailscale not found, so the app is only reachable on this PC and your Wi-Fi.)');
     console.log('\n  Data is saved in data\\life.json\n');
