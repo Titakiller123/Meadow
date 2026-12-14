@@ -462,8 +462,8 @@
     const pct = done + left ? Math.round(done / (done + left) * 100) : 0;
     cells.push(`<button class="kpi" data-tab="tasks"><span class="k">${ic('check', 'accent')}Today</span><span class="v num">${done}/${done + left}</span><span class="d">${left ? `${left} left` : done ? 'All done' : 'Nothing due'}</span><span class="meter good"><i style="width:${pct}%"></i></span></button>`);
     cells.push(`<button class="kpi" data-tab="tasks"><span class="k">${ic('alert', od ? 'warn' : 'accent')}Overdue</span><span class="v num ${od ? 'warn' : ''}">${od}</span><span class="d">${od ? 'carried over' : 'all caught up'}</span></button>`);
-    const wk = openTasks().filter(x => x.due && x.due > t && x.due <= addDays(t, 7)).length;
-    cells.push(`<button class="kpi" data-tab="tasks"><span class="k">${ic('list', 'accent')}Next 7 days</span><span class="v num">${wk}</span><span class="d">tasks due · ${openTasks().length} open</span></button>`);
+    const fsoon = useSoon().length, flow = runningLow().length, fn = food().length;
+    cells.push(`<button class="kpi" data-tab="kitchen"><span class="k">${ic('fridge', fsoon ? 'warn' : 'accent')}Kitchen</span><span class="v num ${fsoon ? 'warn' : ''}">${fsoon}</span><span class="d">${!fn ? 'add your food' : flow ? `${flow} running low` : 'to use soon'}</span></button>`);
     if (m && s.showMoney !== false) {
       cells.push(`<button class="kpi" data-tab="money"><span class="k">${ic('wallet', 'money')}Safe to spend</span><span class="v num ${m.safeToSpend < 0 ? 'bad' : 'good'}">${fmtMoney(m.safeToSpend, m.currency)}</span><span class="d">${m.nextPayday ? `until ${shortDay(m.nextPayday)}` : 'next 2 weeks'}</span></button>`);
       const b = m.month || {}, mp = b.budget ? Math.round(b.spent / b.budget * 100) : 0;
@@ -613,7 +613,7 @@
       const day = addDays(t, i);
       for (const r of schedule(day)) if (rows.length < 5) rows.push(`<div class="line" style="min-height:44px;padding:7px 0"><i class="dotc" style="background:${esc(r.color)}"></i><div class="lt"><b style="font-size:14.5px">${esc(r.title)}</b></div><span class="muted" style="font-size:13px;white-space:nowrap">${shortDay(day)}${/^\d/.test(r.when) ? ' · ' + esc(r.when) : ''}</span></div>`);
     }
-    return `<section class="panel span-2">${panelHead('cal', 'Next 7 days', goLink('calendar', 'Calendar'), 'accent')}<div class="week">${days}</div>${rows.length ? `<div style="margin-top:8px">${rows.join('').replace('class="line"', 'class="line first"')}</div>` : ''}</section>`;
+    return `<section class="panel span-2">${panelHead('cal', 'Next 7 days', '', 'accent')}<div class="week">${days}</div>${rows.length ? `<div style="margin-top:8px">${rows.join('').replace('class="line"', 'class="line first"')}</div>` : ''}</section>`;
   }
   function homeConnections() {
     const rows = [['Money Quest', S.links.money], ['Dice and Luck', S.links.dice], ...customApps().map(a => [a.name, (S.links.apps || {})[a.id]])];
@@ -643,16 +643,14 @@
         ${kpiStrip()}
         ${homeTasks()}
         ${homeSchedule()}
-        ${homeGarden()}
-        ${homeMilestones()}
-        ${homeActivity()}
-        ${homeAreas()}
-        ${homeWeek()}
-        ${homeMoney()}
-        ${homeDebts()}
         ${homeKitchen()}
         ${homeMeals()}
+        ${homeGarden()}
+        ${homeMilestones()}
+        ${homeMoney()}
+        ${homeDebts()}
         ${homeProjects()}
+        ${homeActivity()}
         ${homeGames()}
         ${homeConnections()}
       </div>`;
@@ -727,7 +725,8 @@
         <div class="btnrow"><button class="btn solid" data-act="new-event" data-day="${calSel}">${ic('plus', 's')}Event</button><button class="btn" data-act="new-task" data-day="${calSel}">${ic('plus', 's')}Task</button></div>
         ${feeds().length ? '' : `<div class="note">Add your school or iPhone calendar in <button class="linkbtn" data-tab="connections" style="min-height:0">Connections</button> to see it here too.</div>`}
       </div>
-    </div>`;
+    </div>
+    <div class="bento calmore">${homeWeek()}${homeAreas()}</div>`;
   }
 
   // ---------- Projects ----------
@@ -1097,11 +1096,15 @@
       </div>`;
   }
   function homeKitchen() {
-    const items = food(); if (!items.length) return '';
-    const soon = useSoon().slice(0, 4), best = recipeMatches().find(m => m.urgent.length) || recipeMatches().find(m => m.can);
+    const items = food();
+    if (!items.length) return `<section class="panel">${panelHead('fridge', 'Kitchen', goLink('kitchen', 'Fridge'), 'accent')}<div class="empty">Add what's in your fridge, freezer and cupboards and Home shows what to use first and what's running low.</div><div class="btnrow"><button class="btn solid" data-act="scan" data-id="kitchen">${ic('scan', 's')}Scan in</button><button class="btn" data-act="new-food">${ic('plus', 's')}Add food</button></div></section>`;
+    const soon = useSoon().slice(0, 4), best = recipeMatches().find(m => m.urgent.length) || recipeMatches().find(m => m.can), low = runningLow();
+    const buying = openTasks().filter(x => /^buy\s/i.test(x.title)).length;
+    const count = p => items.filter(f => f.place === p).length;
     return `<section class="panel">${panelHead('fridge', 'Kitchen', goLink('kitchen', 'Fridge'), 'accent')}
-      ${runningLow().length ? `<button class="line first lowline" data-tab="kitchen"><div class="lt"><b style="font-size:14.5px">Running low</b><span>${esc(runningLow().slice(0, 3).map(x => x.name).join(', '))}</span></div><span class="tag warn">${runningLow().length}</span></button>` : ''}
-      ${soon.length ? `<div class="kicker">Use first</div>${soon.map((f, i) => { const st = freshState(f); return `<button class="line ${i ? '' : 'first'}" style="min-height:40px;padding:6px 0" data-act="edit-food" data-id="${f.id}"><div class="lt"><b style="font-size:14.5px">${esc(f.name)}</b></div><span class="tag ${st.cls === 'bad' ? 'bad' : 'warn'}">${esc(st.label)}</span></button>`; }).join('')}` : `<div class="empty">Nothing needs using up in the next 3 days. ${items.length} items in stock.</div>`}
+      <div class="kv" style="margin-bottom:6px"><span>${count('fridge')} fridge · ${count('freezer')} freezer · ${count('pantry')} pantry</span>${buying ? `<button class="linkbtn" data-act="filter" data-id="all" data-go="tasks" style="min-height:0">${buying} to buy</button>` : ''}</div>
+      ${low.length ? `<div class="kicker">Running low</div>${low.slice(0, 3).map((x, i) => `<div class="line ${i ? '' : 'first'} lowrow" style="min-height:44px;padding:6px 0"><div class="lt"><b style="font-size:14.5px">${esc(x.name)}</b><span>${esc(x.why)}</span></div><button class="iconbtn" data-act="low-add" data-id="${esc(x.key)}" aria-label="Add Buy ${esc(x.name)} to tasks" title="Add to tasks">${ic('plus', 's')}</button></div>`).join('')}${low.length > 3 ? `<button class="linkbtn" data-tab="kitchen">${low.length - 3} more ${ic('right', 's')}</button>` : ''}` : ''}
+      ${soon.length ? `<div class="kicker" style="margin-top:8px">Use first</div>${soon.map((f, i) => { const st = freshState(f); return `<button class="line ${i ? '' : 'first'}" style="min-height:40px;padding:6px 0" data-act="edit-food" data-id="${f.id}"><div class="lt"><b style="font-size:14.5px">${esc(f.name)}</b></div><span class="tag ${st.cls === 'bad' ? 'bad' : 'warn'}">${esc(st.label)}</span></button>`; }).join('')}` : `<div class="empty">Nothing needs using up in the next 3 days. ${items.length} items in stock.</div>`}
       ${best ? `<button class="recipe first" style="margin-top:8px;border-top:1px dashed var(--line)" data-act="open-recipe" data-id="${best.r.id}"><span class="lt"><b>Tonight: ${esc(best.r.name)}</b><span>${best.urgent.length ? `Uses up ${esc(best.urgent.map(f => f.name).join(', '))}` : 'You have everything'} · ${best.r.mins} min</span></span><span class="go">${ic('right', 's')}</span></button>` : ''}
     </section>`;
   }

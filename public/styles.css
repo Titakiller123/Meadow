@@ -692,3 +692,4 @@ label.btn { cursor: pointer; }
 .viewseg button { min-height: 32px; font-size: 13px; }
 .group .c { opacity: .7; }
 .lowrow .lt span { white-space: normal; overflow: visible; }
+.calmore { margin-top: 14px; }
