@@ -1167,16 +1167,34 @@
     openSheet(`
       <h3>${scanFor === 'meal' ? 'Scan what you ate' : 'Scan food in'}</h3>
       <div class="scanbox"><video id="scanvid" playsinline muted autoplay></video><div class="scanaim" aria-hidden="true"><i></i></div><div class="scanmsg" id="scanmsg" role="status">Starting the camera…</div></div>
+      <div class="camhelp" id="camhelp" hidden></div>
       <form class="quick" data-form="scan-code" style="margin-top:12px"><label class="sr" for="scode">Barcode number</label><input id="scode" name="q" inputmode="numeric" placeholder="Or type the number under the barcode" autocomplete="off" enterkeyhint="search"><button>Look up</button></form>
       <div class="btnrow"><label class="btn" tabindex="0">${ic('download', 's')}Use a photo<input type="file" accept="image/*" capture="environment" id="scanfile" hidden></label>${scanFor === 'kitchen' ? '<button class="btn" data-act="scan-skip">No barcode</button>' : ''}<button class="btn" data-act="close">Done</button></div>
     `, { kind: 'scan', purpose: scanFor });
+    startCam();
+  }
+  // Phones only let a web app use the camera on a secure (https) address, and only after you tap Allow.
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function startCam() {
     const msg = t => { const m = $('#scanmsg'); if (m) m.textContent = t; };
-    if (!window.MeadowScan) return msg('The scanner didn\'t load. Type the number instead.');
+    const box = $('.scanbox'), help = $('#camhelp'); if (!box) return;
+    box.classList.remove('off'); help.hidden = true;
+    const show = (text, html) => { box.classList.add('off'); msg(text); help.innerHTML = html; help.hidden = false; };
+    if (!window.MeadowScan) return show('The scanner didn\'t load.', 'Type the number under the barcode instead.');
+    if (!window.isSecureContext || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+      show('The camera needs Meadow\'s secure address.', `Phones only let web apps use the camera on an <b>https://</b> address. You opened <b>${esc(location.host)}</b> without it.<div id="secure-go" class="minichips"></div><p>Open the secure address, then add that one to your Home Screen (Share, Add to Home Screen) and delete the old icon. Until then, <b>Use a photo</b> below still works.</p>`);
+      fetch('/api/ping').then(r => r.json()).then(j => { const g = $('#secure-go'); if (g && j.secureUrl) g.innerHTML = `<a class="btn solid" href="${esc(j.secureUrl)}/#${esc(tab)}">${ic('ext', 's')}Open ${esc(j.secureUrl.replace(/^https:\/\//, ''))}</a>`; }).catch(() => {});
+      return;
+    }
+    msg(isIOS ? 'Tap Allow when your iPhone asks to use the camera' : 'Allow the camera when your browser asks');
     const v = $('#scanvid');
     v.addEventListener('playing', () => msg('Hold the barcode inside the box'), { once: true });
     MeadowScan.start(v, gotCode, err => {
-      $('.scanbox')?.classList.add('off');
-      msg({ denied: 'The camera is blocked. Allow it for Meadow in your phone\'s settings, or use a photo or type the number.', 'no-camera': 'No camera available here. Use a photo or type the number.', 'no-reader': 'The barcode reader couldn\'t load. Type the number instead.' }[err] || 'Camera not available.');
+      const again = '<div class="minichips"><button type="button" data-act="cam-retry">' + ic('repeat', 's') + 'Try again</button></div>';
+      if (err === 'denied') return show('Meadow isn\'t allowed to use the camera.', isIOS
+        ? `To let it ask again:<ol><li>Open the <b>Settings</b> app, then <b>Apps</b>, then <b>Safari</b>, then <b>Camera</b>, and pick <b>Ask</b>.</li><li>If you opened Meadow in Safari: tap <b>aA</b> in the address bar, then <b>Website Settings</b>, then set <b>Camera</b> to <b>Ask</b> or <b>Allow</b>.</li><li>If you use the Home Screen icon: close Meadow fully (swipe it away) and open it again.</li><li>If Camera is greyed out: Settings, Screen Time, Content &amp; Privacy Restrictions, Allowed Apps, turn Camera on.</li></ol>${again}`
+        : `Click the camera or lock icon in the address bar and allow the camera for this site, then try again.${again}`);
+      show(err === 'no-reader' ? 'The barcode reader couldn\'t load.' : 'No camera available here.', `Use a photo or type the number under the barcode.${again}`);
     });
   }
   async function gotCode(code) {
@@ -2203,6 +2221,7 @@
       case 'food-filter': foodFilter = id; if (tab !== 'kitchen') { tab = 'kitchen'; history.replaceState(null, '', '#kitchen'); } return render();
       case 'open-recipe': return recipeSheet(id);
       case 'scan': return scanSheet(id || 'kitchen');
+      case 'cam-retry': return startCam();
       case 'food-view': foodView = id; try { localStorage.setItem('meadow-foodview', id); } catch {} return render();
       case 'low-add': { const x = runningLow().find(y => y.key === id); if (!x) return; buyTask(x.name, x.place); toast(`Added “Buy ${x.name}” to your tasks`); return; }
       case 'low-skip': { const sn = { ...(settings().lowSnooze || {}) }; sn[id] = addDays(today(), 14); for (const k of Object.keys(sn)) if (sn[k] < today()) delete sn[k]; setSetting('lowSnooze', sn); return; }
