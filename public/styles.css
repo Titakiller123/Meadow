@@ -681,3 +681,14 @@ label.btn { cursor: pointer; }
 .safe span { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
 .safe.warn { background: var(--warn-soft); } .safe.warn b { color: var(--warn); }
 .safe.bad { background: var(--bad-soft); } .safe.bad b { color: var(--bad); }
+
+/* ---------- Running low, by type ---------- */
+.lowrow { gap: 8px; }
+.lowrow .lt b { font-size: 14.5px; }
+.lowrow .btn { flex: none; min-height: 36px; padding: 0 10px; font-size: 13px; }
+.lowrow .iconbtn { width: 36px; height: 36px; flex: none; }
+.lowline { min-height: 44px; padding: 6px 0; }
+.viewseg { margin: 0 0 10px; max-width: 280px; }
+.viewseg button { min-height: 32px; font-size: 13px; }
+.group .c { opacity: .7; }
+.lowrow .lt span { white-space: normal; overflow: visible; }
